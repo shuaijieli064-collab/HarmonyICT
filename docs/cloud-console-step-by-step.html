@@ -132,7 +132,19 @@
       <li>进入项目 → 左侧「持续交付 → 编译构建」→ <strong>新建任务</strong>，名称如 <code>nexus-backend-build</code>。</li>
       <li>代码源选择 <strong>GitHub</strong> → 首次会要求新建「服务扩展点」：授权 GitHub 账号，仓库选 <code>shuaijieli064-collab/HarmonyICT</code>，默认分支 <code>develop</code>。模板选 Maven。</li>
       <li>构建命令填 <code>mvn -q -f nexus-backend/pom.xml clean package</code>（仓库根目录没有 pom.xml，不能用 <code>-pl</code>），归档 <code>**/target/*.jar</code>。</li>
-      <li>前端另建任务：<code>npm ci &amp;&amp; npm run build</code>，构建期注入 <code>NEXT_PUBLIC_API_BASE_URL=http://&lt;EIP&gt;:8080</code>（EIP 在第 2 步拿到后回填）。</li>
+      <li>前端另建任务（构建参数在 EIP 拿到后回填）：
+        <ol>
+          <li>基本信息：名称 <code>nexus-frontend-build</code>；代码源仍选 <strong>GitHub / shuaijieli064-collab/HarmonyICT / develop</strong>；构建模板选 <strong>npm</strong>，或选空白模板后添加“Npm构建”步骤。</li>
+          <li>构建步骤：工具版本选 <strong>nodejs20</strong>（Next.js 16 要求 Node ≥20.9）；命令填：
+            <pre><code>cd nexus-frontend
+npm ci
+NEXT_PUBLIC_API_BASE_URL=http://&lt;EIP&gt;:8080 npm run build</code></pre>
+            若构建日志显示 Node 版本低于 20.9，说明 CodeArts 内置镜像小版本不够，改用本机 Git Bash 执行同一条命令构建，再把整个 <code>nexus-frontend/</code> 目录上传到 ECS，不必在云端任务上卡住。
+          </li>
+          <li>EIP 未拿到时，可先填 <code>http://127.0.0.1:8080</code> 跑通构建验证；拿到 EIP 后必须把该值改成真实地址并<strong>重新构建</strong>。<code>NEXT_PUBLIC_*</code> 在 <code>next build</code> 时写死进前端产物，改 ECS 运行期 env 无效。</li>
+          <li>归档：<code>nexus-frontend/</code> 整个目录（必须包含 <code>.next/</code>、<code>node_modules/</code>、<code>package.json</code>、<code>public/</code>）。若归档规则不保留隐藏目录，在命令末尾追加 <code>zip -r ../nexus-frontend.zip .next node_modules public package.json package-lock.json next.config.ts</code> 并归档该 zip。</li>
+        </ol>
+      </li>
     </ol>
     <p><strong>留证：</strong>套餐页（已取消自动续费）、项目首页、代码源绑定成功页。</p>
   </div>
