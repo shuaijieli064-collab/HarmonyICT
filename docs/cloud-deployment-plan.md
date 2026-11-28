@@ -36,7 +36,7 @@
 | CodeArts / RDS / Redis | 该区域均可用，资源可同 VPC 内网互通 |
 | 规避风险 | 统一区域避免跨区内网不通、`projectId` 错配、额外时延 |
 
-MaaS 中国站新版为全局端点（`api.modelarts-maas.com`），不受此区域选择影响；若用旧版区域端点，也一并使用 `cn-north-4`。
+MaaS 中国站新版为全局端点（`api.modelarts-maas.com`），不受此区域选择影响。**例外（2026-11-28 核实官方帮助中心）**：MaaS「开通预置模型服务」目前仅支持「西南-贵阳一」（`cn-southwest-2`），因此第 7 项资源需临时切到该区域开通模型与 API Key；调用仍用全局端点。若使用旧版区域端点，则应填 `maas-api.cn-southwest-2.myhuaweicloud.com` 而非 `cn-north-4`。
 
 ### 3.2 MaaS 端点适配（重要）
 
@@ -80,13 +80,13 @@ Spring Boot(:8081) ─┬─ RDS PostgreSQL（内网）
 
 | # | 资源 | 建议规格 | 用途 | 凭据落点 |
 | --- | --- | --- | --- | --- |
-| 1 | CodeArts | 免费版 | 构建 + 部署流水线 | 控制台授权 |
+| 1 | CodeArts | 体验版（免费 1 个月，取消自动续费） | 构建 + 部署流水线 | 控制台授权 |
 | 2 | ECS | 2vCPU/4GiB，系统盘 ≥80GiB，Ubuntu/CentOS，绑 EIP | 前后端运行载体 | SSH 密钥 |
 | 3 | VPC / 安全组 | 默认 VPC + 安全组放行 22/8080（80/443 待域名备案后再开） | 网络与访问控制 | — |
 | 4 | RDS PostgreSQL | 基础版，与主账号同区域 | 生产库 | `NEXUS_RDS_*` |
 | 5 | Redis | 基础版 1GB 起，同区域 | 退出黑名单 | `NEXUS_REDIS_*` |
 | 6 | OBS 桶 | 标准存储，同区域，桶名全局唯一 | 上传文件 | `NEXUS_OBS_BUCKET/AK/SK` |
-| 7 | MaaS | 模型广场开通任一文本模型（如 GLM/Kimi）+ API Key | 结构化抽取 | `NEXUS_AI_MAAS_*` |
+| 7 | MaaS | 切「西南-贵阳一」开通预置文本模型 + API Key；调用走全局端点 | 结构化抽取 | `NEXUS_AI_MAAS_*` |
 | 8 | OCR | 开通通用文字识别 + 专用 IAM 用户（最小权限） | 图片/PDF 识别 | `NEXUS_AI_OCR_*` |
 | 9 | IAM AK/SK | 专用于 OBS 的 IAM 用户 | 对象存储签名 | `NEXUS_OBS_AK/SK` |
 
@@ -108,7 +108,7 @@ Spring Boot(:8081) ─┬─ RDS PostgreSQL（内网）
 
 ## 6. CodeArts 流水线配置步骤
 
-1. **开通与建项**：开通 CodeArts 免费版 → 新建 Scrum 项目（如 `NEXUS`）。
+1. **开通与建项**：购买页选 CodeArts「体验版」（免费 1 个月，取消勾选自动续费）→ 新建 Scrum 项目（如 `NEXUS`）。
 2. **绑定代码源**：持续交付 → 编译构建 → 新建任务，代码源选 GitHub，仓库选 `HarmonyICT`，默认分支 `develop`，模板选 Maven。
 3. **构建任务**：后端构建命令 `mvn -q -f nexus-backend/pom.xml clean package`（仓库根目录无 `pom.xml`，不能用 `-pl`）；归档 `**/target/*.jar`。前端构建任务：`npm ci && npm run build`，注入 `NEXT_PUBLIC_API_BASE_URL=http://<EIP>:8080`。
 4. **部署任务**：基础资源管理 → 新建主机集群并加入 ECS → 新建部署应用，来源选构建任务，步骤为「上传包 → 备份旧包 → systemd 重启 → 健康检查」。

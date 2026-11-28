@@ -18,14 +18,14 @@
 
 | # | 资源 | 开通要点（控制台路径） | 凭据落点 | 截图位（应留证动作） | 完成 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | CodeArts | 开通免费版 → 新建 Scrum 项目 NEXUS → 编译构建新建任务，代码源选 GitHub `develop` | 控制台授权（无 env 变量） | 项目首页 + 代码源绑定成功页 | ☐ |
+| 1 | CodeArts | 购买页选「体验版」（免费 1 个月，**取消勾选自动续费**）→ 新建 Scrum 项目 NEXUS → 编译构建新建任务，代码源选 GitHub `develop`，首次需建服务扩展点并授权 | 控制台授权（无 env 变量） | 项目首页 + 代码源绑定成功页 | ☐ |
 | 2 | ECS + EIP | 2vCPU/4GiB、系统盘 ≥80GiB、Ubuntu/CentOS，绑定 EIP；公网入口用 EIP:8080 规避备案，nginx 转发到后端 8081 | SSH 密钥（本机保管） | 实例列表页 + EIP 绑定页 | ☐ |
 | 3 | VPC / 安全组 | 默认 VPC；安全组入方向放行 22 / 8080（80/443 待域名备案后再开） | — | 安全组入方向规则页 | ☐ |
 | 4 | RDS PostgreSQL | 基础版、同区域、记录内网地址与端口 | `NEXUS_RDS_HOST/PORT/DB/USER/PASSWORD` | 实例详情页（内网地址）+ 账号创建页 | ☐ |
 | 5 | Redis | 基础版 1GB 起、同区域 | `NEXUS_REDIS_HOST/PORT/PASSWORD` | 实例详情页（内网地址）+ 连接信息页 | ☐ |
 | 6 | OBS 桶 | 标准存储、同区域、桶名全局唯一 | `NEXUS_OBS_ENDPOINT/BUCKET` | 桶列表页（名称 + 区域） | ☐ |
-| 7 | MaaS | 模型广场开通文本模型（GLM/Kimi 等）→ 拿 API Key → **看「API调用」面板确认 v1/v2**（见第 3 节） | `NEXUS_AI_MAAS_BASE_URL/API_KEY/MODEL/COMPLETION_PATH` | 模型开通页 + **API调用面板 URL 全貌** + API Key 创建页 | ☐ |
-| 8 | OCR | 开通通用文字识别；建专用 IAM 用户（最小权限） | `NEXUS_AI_OCR_IAM_ENDPOINT/ENDPOINT/USERNAME/PASSWORD/DOMAIN_NAME/PROJECT_ID` | 服务开通页 + IAM 用户权限页 | ☐ |
+| 7 | MaaS | **控制台切到「西南-贵阳一」**（预置模型开通仅支持该区域）→ 左侧「模型推理 > 在线推理 > 预置服务」→ 选文本模型（GLM/Kimi 等）「开通服务」→ 「API Key 管理」创建 Key → 看「调用说明/API调用」面板复制完整 URL（见第 3 节） | `NEXUS_AI_MAAS_BASE_URL/API_KEY/MODEL/COMPLETION_PATH` | 模型开通页 + **调用说明面板 URL 全貌** + API Key 创建页 | ☐ |
+| 8 | OCR | 控制台「文字识别 OCR > 总览」按区域开通通用类；建专用 IAM 用户并授 `OCR ReadOnlyAccess`（或最小自定义策略）；右上角「我的凭证」取账号名与项目 ID | `NEXUS_AI_OCR_IAM_ENDPOINT/ENDPOINT/USERNAME/PASSWORD/DOMAIN_NAME/PROJECT_ID` | 服务开通页 + IAM 用户权限页 + 我的凭证页（ID 值不截图） | ☐ |
 | 9 | IAM AK/SK | 专用于 OBS 的 IAM 用户，最小权限 | `NEXUS_OBS_AK/SK` | IAM 用户列表页 + AK/SK 创建确认页（值不截图） | ☐ |
 
 **截图红线**：API Key、AK/SK、密码的「值」一律不截图、不回显；只截创建成功提示与列表页名称。
