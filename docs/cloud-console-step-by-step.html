@@ -144,6 +144,7 @@ NEXT_PUBLIC_API_BASE_URL=http://YOUR_EIP:8080 npm run build</code></pre>
             <strong>不要把尖括号写进命令：</strong><code>&lt;EIP&gt;</code> 会被 shell 当成输入重定向，2026-11-29 实跑报 <code>EIP: No such file or directory</code>。用真实 IP 或 <code>YOUR_EIP</code> 这种无尖括号占位符。若后续 build 报 Node 版本错误，再切到 <code>nodejs22</code> 或改用本机 Git Bash 构建后上传整个 <code>nexus-frontend/</code> 目录。
           </li>
           <li>EIP 未拿到时，可先填 <code>http://127.0.0.1:8080</code> 跑通构建验证；拿到 EIP 后把 <code>YOUR_EIP</code> 替换为真实 IP（不带尖括号）并<strong>重新构建</strong>。<code>NEXT_PUBLIC_*</code> 在 <code>next build</code> 时写死进前端产物，改 ECS 运行期 env 无效。</li>
+          <li><strong>CodeArts 兼容警告（2026-11-29 实跑）：</strong>内置 <code>nodejs20</code> 镜像的 glibc 低于 2.29，Next.js 16 的原生 SWC/Turbopack binding 加载失败；WASM 回退不支持 Turbopack，最终报 <code>Failed to load next.config.ts</code> / <code>Unexpected token 'export'</code>。本机 <strong>Node 22.22.2</strong> 实跑同一命令成功（12 个静态页、0 错误）。云部署演示优先<strong>本机构建后上传</strong>整个 <code>nexus-frontend/</code>；若必须用 CodeArts，需换自定义镜像，或把配置改为 <code>next.config.mjs</code> 并用 <code>npx next build --webpack</code>。</li>
           <li>归档：<code>nexus-frontend/</code> 整个目录（必须包含 <code>.next/</code>、<code>node_modules/</code>、<code>package.json</code>、<code>public/</code>）。若归档规则不保留隐藏目录，在命令末尾追加 <code>zip -r ../nexus-frontend.zip .next node_modules public package.json package-lock.json next.config.ts</code> 并归档该 zip。</li>
         </ol>
       </li>

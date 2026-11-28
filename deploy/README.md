@@ -29,6 +29,7 @@ sudo chmod 600 /etc/nexus/nexus.env
 # 3) 构建产物（本地或 CodeArts）
 #    后端：mvn -q -f nexus-backend/pom.xml clean package   # 仓库根目录无 pom.xml
 #    前端：cd nexus-frontend && NEXT_PUBLIC_API_BASE_URL=http://YOUR_EIP:8080 npm ci && npm run build
+#    前端建议本机 Node 22 构建：CodeArts nodejs20 镜像 glibc <2.29，Next 16 原生 SWC 加载失败（2026-11-29 实跑）
 
 # 4) 安装 unit + nginx，上传产物，启动
 sudo ./deploy/nexus-deploy.sh install
