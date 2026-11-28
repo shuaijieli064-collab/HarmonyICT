@@ -74,7 +74,7 @@ Spring Boot(:8081) ─┬─ RDS PostgreSQL（内网）
                     └─ MaaS / OCR（公网端点）
 ```
 
-前端 `NEXT_PUBLIC_API_BASE_URL=http://<EIP>:8080` 在构建期注入，与 nginx 同源；后端内部端口由 `NEXUS_BACKEND_PORT`（默认 8081）控制，避免与 nginx 的 8080 冲突。域名备案后可再追加 nginx 80/443 server 块。
+前端 `NEXT_PUBLIC_API_BASE_URL=http://YOUR_EIP:8080` 在构建期注入，与 nginx 同源；后端内部端口由 `NEXUS_BACKEND_PORT`（默认 8081）控制，避免与 nginx 的 8080 冲突。域名备案后可再追加 nginx 80/443 server 块。
 
 ## 4. 云资源开通清单（当前仅有账号）
 
@@ -110,7 +110,7 @@ Spring Boot(:8081) ─┬─ RDS PostgreSQL（内网）
 
 1. **开通与建项**：购买页选 CodeArts「体验版」（免费 1 个月，取消勾选自动续费）→ 新建 Scrum 项目（如 `NEXUS`）。
 2. **绑定代码源**：持续交付 → 编译构建 → 新建任务，代码源选 GitHub，仓库选 `HarmonyICT`，默认分支 `develop`，模板选 Maven。
-3. **构建任务**：后端构建命令 `mvn -q -f nexus-backend/pom.xml clean package`（仓库根目录无 `pom.xml`，不能用 `-pl`）；归档 `**/target/*.jar`。前端构建任务：`npm ci && npm run build`，注入 `NEXT_PUBLIC_API_BASE_URL=http://<EIP>:8080`。
+3. **构建任务**：后端构建命令 `mvn -q -f nexus-backend/pom.xml clean package`（仓库根目录无 `pom.xml`，不能用 `-pl`）；归档 `**/target/*.jar`。前端构建任务：`npm ci && npm run build`，注入 `NEXT_PUBLIC_API_BASE_URL=http://YOUR_EIP:8080`。
 4. **部署任务**：基础资源管理 → 新建主机集群并加入 ECS → 新建部署应用，来源选构建任务，步骤为「上传包 → 备份旧包 → systemd 重启 → 健康检查」。
 5. **流水线串联**：新建流水线，阶段为「构建 → 部署」，用流水线参数传递版本号，保证构建与部署包一致。
 6. **凭据注入**：所有密钥在 CodeArts「环境变量/凭据管理」与 ECS 的 `/etc/nexus/nexus.env`（权限 600）中配置；**禁止写入仓库或流水线文本**。

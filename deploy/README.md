@@ -28,7 +28,7 @@ sudo chmod 600 /etc/nexus/nexus.env
 
 # 3) 构建产物（本地或 CodeArts）
 #    后端：mvn -q -f nexus-backend/pom.xml clean package   # 仓库根目录无 pom.xml
-#    前端：cd nexus-frontend && NEXT_PUBLIC_API_BASE_URL=http://<EIP>:8080 npm ci && npm run build
+#    前端：cd nexus-frontend && NEXT_PUBLIC_API_BASE_URL=http://YOUR_EIP:8080 npm ci && npm run build
 
 # 4) 安装 unit + nginx，上传产物，启动
 sudo ./deploy/nexus-deploy.sh install
@@ -49,7 +49,7 @@ sudo ./deploy/nexus-deploy.sh health
 - `NEXUS_AI_MAAS_BASE_URL/API_KEY/MODEL/COMPLETION_PATH`（path 以控制台「API调用」面板为准）
 - `NEXUS_AI_MAAS_TEMPERATURE`（可选，默认 0.1）
 - `NEXUS_AI_OCR_IAM_ENDPOINT/ENDPOINT/USERNAME/PASSWORD/DOMAIN_NAME/PROJECT_ID`
-- `NEXUS_CORS_ORIGINS`（`http://<EIP>:8080`，逗号分隔）
+- `NEXUS_CORS_ORIGINS`（`http://YOUR_EIP:8080`，逗号分隔）
 - `NEXUS_BACKEND_PORT`（后端内部端口，默认 8081，与 nginx 的 8080 不冲突）
 
 红线：禁止把任一值写入仓库、流水线文本、日志或对话；`git grep` 终检必须无明文密钥。
@@ -64,7 +64,7 @@ psql -h <RDS内网地址> -U <用户> -d nexus -f nexus-backend/src/main/resourc
 
 ## 5. 验收清单
 
-- `curl http://<EIP>:8080/actuator/health` → `{"status":"UP"}`（经 nginx 反代；脚本内部直连 `127.0.0.1:8081` 探活）
+- `curl http://YOUR_EIP:8080/actuator/health` → `{"status":"UP"}`（经 nginx 反代；脚本内部直连 `127.0.0.1:8081` 探活）
 - 启动日志 `journalctl -u nexus-backend -n 200` 出现 `[rds]/[redis]/[obs]` 连通性结果（OBS 无凭据时为 SKIPPED，生产应 OK）
 - 上传 → OCR → MaaS → 落库 → 风险 → Agent 全链路公网可演示
 - `sudo ./nexus-deploy.sh health` 后端与前端均正常

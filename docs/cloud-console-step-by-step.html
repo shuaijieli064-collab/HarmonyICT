@@ -137,13 +137,13 @@
       <li>前端另建任务（构建参数在 EIP 拿到后回填）：
         <ol>
           <li>基本信息：名称 <code>nexus-frontend-build</code>；代码源仍选 <strong>GitHub / shuaijieli064-collab/HarmonyICT / develop</strong>；构建模板选 <strong>npm</strong>，或选空白模板后添加“Npm构建”步骤。</li>
-          <li>构建步骤：工具版本选 <strong>nodejs20</strong>（Next.js 16 要求 Node ≥20.9）；命令填：
+          <li>构建步骤：工具版本优先选 <strong>nodejs22</strong>；若只有 <strong>nodejs20</strong> 也可先构建（CodeArts 内置实际为 v20.18.1，会出现 <code>eslint-visitor-keys</code> 的 EBADENGINE 警告，不是失败原因）；命令填：
             <pre><code>cd nexus-frontend
 npm ci
-NEXT_PUBLIC_API_BASE_URL=http://&lt;EIP&gt;:8080 npm run build</code></pre>
-            若构建日志显示 Node 版本低于 20.9，说明 CodeArts 内置镜像小版本不够，改用本机 Git Bash 执行同一条命令构建，再把整个 <code>nexus-frontend/</code> 目录上传到 ECS，不必在云端任务上卡住。
+NEXT_PUBLIC_API_BASE_URL=http://YOUR_EIP:8080 npm run build</code></pre>
+            <strong>不要把尖括号写进命令：</strong><code>&lt;EIP&gt;</code> 会被 shell 当成输入重定向，2026-11-29 实跑报 <code>EIP: No such file or directory</code>。用真实 IP 或 <code>YOUR_EIP</code> 这种无尖括号占位符。若后续 build 报 Node 版本错误，再切到 <code>nodejs22</code> 或改用本机 Git Bash 构建后上传整个 <code>nexus-frontend/</code> 目录。
           </li>
-          <li>EIP 未拿到时，可先填 <code>http://127.0.0.1:8080</code> 跑通构建验证；拿到 EIP 后必须把该值改成真实地址并<strong>重新构建</strong>。<code>NEXT_PUBLIC_*</code> 在 <code>next build</code> 时写死进前端产物，改 ECS 运行期 env 无效。</li>
+          <li>EIP 未拿到时，可先填 <code>http://127.0.0.1:8080</code> 跑通构建验证；拿到 EIP 后把 <code>YOUR_EIP</code> 替换为真实 IP（不带尖括号）并<strong>重新构建</strong>。<code>NEXT_PUBLIC_*</code> 在 <code>next build</code> 时写死进前端产物，改 ECS 运行期 env 无效。</li>
           <li>归档：<code>nexus-frontend/</code> 整个目录（必须包含 <code>.next/</code>、<code>node_modules/</code>、<code>package.json</code>、<code>public/</code>）。若归档规则不保留隐藏目录，在命令末尾追加 <code>zip -r ../nexus-frontend.zip .next node_modules public package.json package-lock.json next.config.ts</code> 并归档该 zip。</li>
         </ol>
       </li>
@@ -160,7 +160,7 @@ NEXT_PUBLIC_API_BASE_URL=http://&lt;EIP&gt;:8080 npm run build</code></pre>
       <li>网络选默认 VPC，安全组新建（第 3 步改规则）；登录方式选<strong>密钥对</strong>，下载私钥到本机并保管好。</li>
       <li>确认配置 → 提交。等实例状态变「运行中」。</li>
       <li><strong>弹性公网 IP EIP → 购买</strong>：同区域、按需，带宽选按流量或 1~5 Mbps 即可 → 购买后绑定到刚才的 ECS。</li>
-      <li>记下 EIP 地址，后面所有 <code>&lt;EIP&gt;</code> 都指它。</li>
+      <li>记下 EIP 地址，后面所有 <code>YOUR_EIP</code> 都指它（替换时不要带尖括号）。</li>
     </ol>
     <p><strong>留证：</strong>实例列表页、EIP 绑定成功页。SSH 私钥绝不截图。</p>
   </div>
@@ -266,8 +266,8 @@ NEXT_PUBLIC_API_BASE_URL=http://&lt;EIP&gt;:8080 npm run build</code></pre>
       <li><strong>本机验收：</strong>复制 <code>nexus-ai/real-call.env.template</code> 为 <code>real-call.env</code>，填 MaaS 4 项 + OCR 6 项 + <code>NEXUS_AI_DEMO_SOURCE_ID</code>（A 上传接口返回的数字 ID），跑 <code>./verify-real-call.sh</code>。</li>
       <li><strong>ECS 凭据：</strong><code>sudo cp deploy/nexus.env.template /etc/nexus/nexus.env</code> → 填值 → <code>sudo chmod 600 /etc/nexus/nexus.env</code>。</li>
       <li><strong>建表：</strong>在第 4 步 RDS 上执行 <code>init-postgres.sql</code>（prod 不会自动建表）。</li>
-      <li><strong>部署：</strong><code>deploy/nexus-deploy.sh install → upload → start → health</code>；前端构建时注入 <code>NEXT_PUBLIC_API_BASE_URL=http://&lt;EIP&gt;:8080</code>。</li>
-      <li><strong>验收：</strong><code>curl http://&lt;EIP&gt;:8080/actuator/health</code> = UP；上传 → OCR → MaaS → 落库 → 风险 → Agent 全链路走一遍；<code>git grep</code> 确认无明文密钥。</li>
+      <li><strong>部署：</strong><code>deploy/nexus-deploy.sh install → upload → start → health</code>；前端构建时注入 <code>NEXT_PUBLIC_API_BASE_URL=http://YOUR_EIP:8080</code>（用真实 IP 替换，不带尖括号）。</li>
+      <li><strong>验收：</strong><code>curl http://YOUR_EIP:8080/actuator/health</code> = UP；上传 → OCR → MaaS → 落库 → 风险 → Agent 全链路走一遍；<code>git grep</code> 确认无明文密钥。</li>
     </ol>
     <div class="note">所有配置项的落点与变量名对照见仓库 <code>deploy/ENV-VARIABLE-MAPPING.md</code>；端口与拓扑见 <code>docs/cloud-deployment-plan.md</code> v0.3。</div>
   </div>
