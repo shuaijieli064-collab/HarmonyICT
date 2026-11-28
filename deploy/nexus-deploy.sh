@@ -8,7 +8,9 @@
 #   ./nexus-deploy.sh health     逐项健康检查（后端 /actuator/health、前端、端口）
 # 约定：
 #   - 凭据文件 /etc/nexus/nexus.env（权限 600）由运维在 ECS 上手填，脚本只引用不读取内容
+#     模板见 deploy/nexus.env.template（只含占位符，禁止填真实值入仓）
 #   - 本脚本不含任何密钥，执行时不回显环境变量值
+#   - 端口口径：nginx 公网 8080，后端内部 8081（NEXUS_BACKEND_PORT）
 #   - 对应方案：docs/cloud-deployment-plan.md 第 6 节
 # ============================================================
 set -euo pipefail
@@ -17,7 +19,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR=/opt/nexus
 FRONT_DIR="$APP_DIR/nexus-frontend"
 JAR_NAME=nexus-backend.jar
-HEALTH_URL=http://127.0.0.1:8080/actuator/health
+HEALTH_URL=http://127.0.0.1:8081/actuator/health
 
 log() { printf '[nexus] %s\n' "$*"; }
 die() { printf '[nexus][错误] %s\n' "$*" >&2; exit 1; }

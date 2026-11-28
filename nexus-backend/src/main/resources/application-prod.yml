@@ -1,5 +1,9 @@
 # 生产环境模板：华为云 RDS PostgreSQL / Redis / OBS
 # 部署时通过环境变量或 K8s Secret 注入，禁止把真实凭证提交到仓库（docs/05 安全红线第 3 条）
+# 端口口径：nginx 监听公网 8080，后端内部默认 8081，避免同机端口冲突
+server:
+  port: ${NEXUS_BACKEND_PORT:8081}
+
 spring:
   datasource:
     driver-class-name: org.postgresql.Driver

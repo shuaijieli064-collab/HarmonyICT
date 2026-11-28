@@ -62,16 +62,19 @@ CodeArts Build 支持 GitHub 代码源。项目三人协作已固定在 GitHub P
 ### 3.4 部署拓扑（单机起步）
 
 ```
-公网 EIP
-  ├─ :80/:443  nginx  →  Next.js (next start, :3000)
-  └─ /api/*    nginx 反代 →  Spring Boot jar (:8080)
-                              ├─ RDS PostgreSQL（内网）
-                              ├─ Redis（内网）
-                              ├─ OBS（公网端点）
-                              └─ MaaS / OCR（公网端点）
+公网 EIP:8080（无备案演示，2026-11-28 定稿）
+  ├─ nginx
+  │    ├─ /*        →  Next.js (next start, :3000)
+  │    ├─ /api/*    →  Spring Boot jar (127.0.0.1:8081)
+  │    └─ /actuator/health → 后端 :8081
+  └─ 安全组仅放行 22 / 8080
+Spring Boot(:8081) ─┬─ RDS PostgreSQL（内网）
+                    ├─ Redis（内网）
+                    ├─ OBS（公网端点）
+                    └─ MaaS / OCR（公网端点）
 ```
 
-前端 `NEXT_PUBLIC_API_BASE_URL` 在构建期注入 EIP 地址；nginx 同源反代为可选优化，不改变现有 `http.ts`。
+前端 `NEXT_PUBLIC_API_BASE_URL=http://<EIP>:8080` 在构建期注入，与 nginx 同源；后端内部端口由 `NEXUS_BACKEND_PORT`（默认 8081）控制，避免与 nginx 的 8080 冲突。域名备案后可再追加 nginx 80/443 server 块。
 
 ## 4. 云资源开通清单（当前仅有账号）
 
@@ -79,7 +82,7 @@ CodeArts Build 支持 GitHub 代码源。项目三人协作已固定在 GitHub P
 | --- | --- | --- | --- | --- |
 | 1 | CodeArts | 免费版 | 构建 + 部署流水线 | 控制台授权 |
 | 2 | ECS | 2vCPU/4GiB，系统盘 ≥80GiB，Ubuntu/CentOS，绑 EIP | 前后端运行载体 | SSH 密钥 |
-| 3 | VPC / 安全组 | 默认 VPC + 安全组放行 22/80/443/8080 | 网络与访问控制 | — |
+| 3 | VPC / 安全组 | 默认 VPC + 安全组放行 22/8080（80/443 待域名备案后再开） | 网络与访问控制 | — |
 | 4 | RDS PostgreSQL | 基础版，与主账号同区域 | 生产库 | `NEXUS_RDS_*` |
 | 5 | Redis | 基础版 1GB 起，同区域 | 退出黑名单 | `NEXUS_REDIS_*` |
 | 6 | OBS 桶 | 标准存储，同区域，桶名全局唯一 | 上传文件 | `NEXUS_OBS_BUCKET/AK/SK` |
@@ -87,7 +90,7 @@ CodeArts Build 支持 GitHub 代码源。项目三人协作已固定在 GitHub P
 | 8 | OCR | 开通通用文字识别 + 专用 IAM 用户（最小权限） | 图片/PDF 识别 | `NEXUS_AI_OCR_*` |
 | 9 | IAM AK/SK | 专用于 OBS 的 IAM 用户 | 对象存储签名 | `NEXUS_OBS_AK/SK` |
 
-**成本提醒**：以上多为按量计费，MaaS 按 Token、OCR 按次计费。Demo 验收后及时释放按需资源；比赛答辩前保留最低可用集。国内 EIP 用 80 端口需域名备案，演示阶段可先用 `EIP:8080` 直连，避免备案周期。
+**成本提醒**：以上多为按量计费，MaaS 按 Token、OCR 按次计费。Demo 验收后及时释放按需资源；比赛答辩前保留最低可用集。国内 EIP 用 80 端口需域名备案，演示阶段统一走 `EIP:8080`（nginx）→ 后端 `8081`，避免备案周期与同机端口冲突。
 
 ## 5. 代码改造清单（拍板后执行）
 
@@ -107,7 +110,7 @@ CodeArts Build 支持 GitHub 代码源。项目三人协作已固定在 GitHub P
 
 1. **开通与建项**：开通 CodeArts 免费版 → 新建 Scrum 项目（如 `NEXUS`）。
 2. **绑定代码源**：持续交付 → 编译构建 → 新建任务，代码源选 GitHub，仓库选 `HarmonyICT`，默认分支 `develop`，模板选 Maven。
-3. **构建任务**：构建命令 `mvn -q clean package -pl nexus-backend -am`；归档 `**/target/*.jar`。前端构建任务：`npm ci && npm run build`，注入 `NEXT_PUBLIC_API_BASE_URL`。
+3. **构建任务**：后端构建命令 `mvn -q -f nexus-backend/pom.xml clean package`（仓库根目录无 `pom.xml`，不能用 `-pl`）；归档 `**/target/*.jar`。前端构建任务：`npm ci && npm run build`，注入 `NEXT_PUBLIC_API_BASE_URL=http://<EIP>:8080`。
 4. **部署任务**：基础资源管理 → 新建主机集群并加入 ECS → 新建部署应用，来源选构建任务，步骤为「上传包 → 备份旧包 → systemd 重启 → 健康检查」。
 5. **流水线串联**：新建流水线，阶段为「构建 → 部署」，用流水线参数传递版本号，保证构建与部署包一致。
 6. **凭据注入**：所有密钥在 CodeArts「环境变量/凭据管理」与 ECS 的 `/etc/nexus/nexus.env`（权限 600）中配置；**禁止写入仓库或流水线文本**。
@@ -162,7 +165,7 @@ CodeArts Build 支持 GitHub 代码源。项目三人协作已固定在 GitHub P
 | --- | --- | --- |
 | 1 | 本方案是否照此执行 | ①批准（推荐）②调整后再定 |
 | 2 | 代码源 | ①GitHub 直连（推荐）②镜像到 CodeArts Repo |
-| 3 | 演示端口 | ①EIP:8080 先跑（推荐）②已有备案域名，走 80/443 |
+| 3 | 演示端口 | 已定稿：①EIP:8080 → nginx → 后端 8081（2026-11-28）；②域名备案后再追加 80/443 |
 | 4 | 阶段 3 真实调用验收由谁执行 | ①A 本地执行并留档（推荐）②B 执行 |
 
 ## 12. 变更记录
@@ -171,3 +174,4 @@ CodeArts Build 支持 GitHub 代码源。项目三人协作已固定在 GitHub P
 | --- | --- | --- | --- |
 | v0.1 | 2026-11-23 | 首版：现状、区域/端点决策、资源清单、改造点、流水线、验收 | A |
 | v0.2 | 2026-11-23 | 阶段 0 完成（基线 `f3c624f`）；标注代金券未发放、云部署暂停 | A |
+| v0.3 | 2026-11-28 | 代金券到账；定稿演示端口为 EIP:8080 → nginx → 后端 8081，新增 `deploy/nexus.env.template`，消除同机 8080 冲突 | 主控 |
