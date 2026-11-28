@@ -131,7 +131,9 @@
       <li>点「立即使用」进入首页 → <strong>新建项目 → Scrum</strong> → 项目名填 <code>NEXUS</code> → 确定。</li>
       <li>进入项目 → 左侧「持续交付 → 编译构建」→ <strong>新建任务</strong>，名称如 <code>nexus-backend-build</code>。</li>
       <li>代码源选择 <strong>GitHub</strong> → 首次会要求新建「服务扩展点」：授权 GitHub 账号，仓库选 <code>shuaijieli064-collab/HarmonyICT</code>，默认分支 <code>develop</code>。模板选 Maven。</li>
+      <li>Maven构建步骤：工具版本选 <strong>maven3.9.5-jdk21</strong>。不要用默认的 <code>maven3.5.3-jdk8-open</code>：2026-11-29 实跑该镜像失败，<code>maven-compiler-plugin 3.13.0</code> 要求 Maven ≥3.6.3，且项目 <code>java.version=21</code>。</li>
       <li>构建命令填 <code>mvn -q -f nexus-backend/pom.xml clean package</code>（仓库根目录没有 pom.xml，不能用 <code>-pl</code>），归档 <code>**/target/*.jar</code>。</li>
+      <li>若日志出现 <code>docker rm requires at least 1 argument</code> 或 <code>No credentials specified</code>，那是缓存/凭证步骤的提示，不是失败点；失败以 Maven 版本错误为准。</li>
       <li>前端另建任务（构建参数在 EIP 拿到后回填）：
         <ol>
           <li>基本信息：名称 <code>nexus-frontend-build</code>；代码源仍选 <strong>GitHub / shuaijieli064-collab/HarmonyICT / develop</strong>；构建模板选 <strong>npm</strong>，或选空白模板后添加“Npm构建”步骤。</li>
