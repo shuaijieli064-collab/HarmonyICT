@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXUS 华为云 9 项资源开通 · 逐步操作清单</title>
+<style>
+  :root {
+    --bg: #f7f8fa;
+    --card: #ffffff;
+    --ink: #1f2329;
+    --muted: #5f6672;
+    --line: #e3e6eb;
+    --brand: #2563eb;
+    --brand-soft: #eaf1ff;
+    --warn: #b45309;
+    --warn-bg: #fff7e6;
+    --danger: #b42318;
+    --danger-bg: #fff1f0;
+    --ok: #067647;
+    --ok-bg: #ecfdf3;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 16px 64px;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 27px; margin: 0 0 6px; letter-spacing: -.3px; }
+  h2 { font-size: 19px; margin: 0 0 14px; }
+  h3 { font-size: 16px; margin: 18px 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px 20px;
+    margin: 14px 0;
+    box-shadow: 0 1px 2px rgba(16,24,40,.03);
+  }
+  .badge {
+    display: inline-block;
+    padding: 1px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--brand-soft);
+    color: var(--brand);
+    margin-right: 8px;
+  }
+  .badge.warn { background: var(--warn-bg); color: var(--warn); }
+  .badge.ok { background: var(--ok-bg); color: var(--ok); }
+  .note {
+    border-left: 3px solid var(--brand);
+    background: #f5f8ff;
+    padding: 10px 14px;
+    margin: 12px 0;
+    border-radius: 0 8px 8px 0;
+  }
+  .note.warn { border-color: var(--warn); background: var(--warn-bg); }
+  .note.danger { border-color: var(--danger); background: var(--danger-bg); }
+  ol, ul { padding-left: 22px; margin: 8px 0; }
+  li { margin: 5px 0; }
+  code {
+    background: #f1f3f6;
+    border: 1px solid #e6e8ec;
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-family: Consolas, Menlo, monospace;
+    font-size: 13px;
+  }
+  pre {
+    background: #f5f6f8;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px 14px;
+    overflow-x: auto;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #f3f5f8; font-weight: 600; }
+  .step-title { display: flex; align-items: center; gap: 10px; }
+  .step-title input { width: 17px; height: 17px; flex: none; }
+  .meta { color: var(--muted); font-size: 13px; margin: 4px 0 10px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+  .toc a { color: var(--brand); text-decoration: none; margin-right: 14px; font-size: 14px; }
+  .toc a:hover { text-decoration: underline; }
+  .small { font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>NEXUS 华为云 9 项资源开通 · 逐步操作清单</h1>
+  <p class="sub">2026-11-28 版 ｜ 代金券已到账 ｜ 默认区域 <code>cn-north-4</code>（华北-北京四），MaaS 例外见第 7 项 ｜ 公网入口 <code>EIP:8080</code> → nginx → 后端 <code>8081</code></p>
+
+  <div class="card toc">
+    <strong>快速跳转：</strong>
+    <a href="#s0">开工前</a><a href="#s1">1 CodeArts</a><a href="#s2">2 ECS+EIP</a><a href="#s3">3 安全组</a>
+    <a href="#s4">4 RDS</a><a href="#s5">5 Redis</a><a href="#s6">6 OBS</a><a href="#s7">7 MaaS</a>
+    <a href="#s8">8 OCR</a><a href="#s9">9 AK/SK</a><a href="#after">开通后</a>
+  </div>
+
+  <div class="note danger">
+    <strong>三条红线：</strong>
+    ① API Key / AK/SK / 密码的值一律不截图、不贴进对话、不写入仓库，只在控制台复制后立即存到本机安全位置；
+    ② CodeArts 选「体验版」时<strong>取消勾选自动续费</strong>；
+    ③ 每完成一项，截图存到 <code>docs/evidence/cloud/&lt;产品&gt;/</code>，只截列表页、创建成功提示与连接信息页。
+  </div>
+
+  <div class="card" id="s0">
+    <h2><span class="badge">开工前</span>先确认 3 件事</h2>
+    <ol>
+      <li>账号已实名认证、状态正常不欠费；代金券在「费用与成本 → 代金券」里可见且余额足够。</li>
+      <li>控制台左上角区域先切到 <strong>华北-北京四</strong>；后续除 MaaS 外都在这个区域创建。</li>
+      <li>本机准备一个只写 env 的记事本（或直接用仓库里的 <code>deploy/nexus.env.template</code>），用于登记内网地址、桶名、模型名等<strong>非密钥</strong>信息。密钥类当场复制后只写本机文件。</li>
+    </ol>
+    <div class="note warn">代金券多为按量抵扣；演示验收完及时释放按需资源，答辩前保留最低可用集即可。</div>
+  </div>
+
+  <div class="card" id="s1">
+    <div class="step-title"><input type="checkbox"><h2><span class="badge">1</span>CodeArts（体验版）</h2></div>
+    <p class="meta">用途：构建流水线。凭据落点：控制台授权，无 env 变量。</p>
+    <ol>
+      <li>服务列表 → <strong>开发与运维 → CodeArts</strong> → 进入购买页，选 <strong>体验版</strong>（免费 1 个月），<strong>取消勾选「自动续费」</strong>，勾选声明 → 立即开通。</li>
+      <li>点「立即使用」进入首页 → <strong>新建项目 → Scrum</strong> → 项目名填 <code>NEXUS</code> → 确定。</li>
+      <li>进入项目 → 左侧「持续交付 → 编译构建」→ <strong>新建任务</strong>，名称如 <code>nexus-backend-build</code>。</li>
+      <li>代码源选择 <strong>GitHub</strong> → 首次会要求新建「服务扩展点」：授权 GitHub 账号，仓库选 <code>shuaijieli064-collab/HarmonyICT</code>，默认分支 <code>develop</code>。模板选 Maven。</li>
+      <li>构建命令填 <code>mvn -q -f nexus-backend/pom.xml clean package</code>（仓库根目录没有 pom.xml，不能用 <code>-pl</code>），归档 <code>**/target/*.jar</code>。</li>
+      <li>前端另建任务：<code>npm ci &amp;&amp; npm run build</code>，构建期注入 <code>NEXT_PUBLIC_API_BASE_URL=http://&lt;EIP&gt;:8080</code>（EIP 在第 2 步拿到后回填）。</li>
+    </ol>
+    <p><strong>留证：</strong>套餐页（已取消自动续费）、项目首页、代码源绑定成功页。</p>
+  </div>
+
+  <div class="card" id="s2">
+    <div class="step-title"><input type="checkbox"><h2><span class="badge">2</span>ECS + EIP</h2></div>
+    <p class="meta">用途：前后端运行载体。凭据落点：SSH 私钥（本机保管，不进仓库）。</p>
+    <ol>
+      <li>区域 <code>cn-north-4</code> → <strong>弹性云服务器 ECS → 创建实例</strong>。</li>
+      <li>计费按需；规格 <strong>2vCPU / 4GiB</strong>（演示够用）；镜像 Ubuntu 22.04/24.04 或 CentOS；系统盘 <strong>≥80GiB</strong>。</li>
+      <li>网络选默认 VPC，安全组新建（第 3 步改规则）；登录方式选<strong>密钥对</strong>，下载私钥到本机并保管好。</li>
+      <li>确认配置 → 提交。等实例状态变「运行中」。</li>
+      <li><strong>弹性公网 IP EIP → 购买</strong>：同区域、按需，带宽选按流量或 1~5 Mbps 即可 → 购买后绑定到刚才的 ECS。</li>
+      <li>记下 EIP 地址，后面所有 <code>&lt;EIP&gt;</code> 都指它。</li>
+    </ol>
+    <p><strong>留证：</strong>实例列表页、EIP 绑定成功页。SSH 私钥绝不截图。</p>
+  </div>
+
+  <div class="card" id="s3">
+    <div class="step-title"><input type="checkbox"><h2><span class="badge">3</span>VPC / 安全组</h2></div>
+    <p class="meta">用途：网络访问控制。用默认 VPC，不新建。</p>
+    <ol>
+      <li>VPC → <strong>安全组</strong> → 找到 ECS 绑定的安全组 → 入方向规则 → 添加规则。</li>
+      <li>放行 <code>22</code>（SSH）：源地址建议填你本机公网 IP，演示图省事可 <code>0.0.0.0/0</code> 但要记得用完收紧。</li>
+      <li>放行 <code>8080</code>（ nginx 公网入口）：源 <code>0.0.0.0/0</code>。</li>
+      <li><strong>80/443 暂时不要开</strong>：国内 EIP 用 80 需要域名备案，演示统一走 8080。</li>
+    </ol>
+    <p><strong>留证：</strong>安全组入方向规则页。</p>
+  </div>
+
+  <div class="card" id="s4">
+    <div class="step-title"><input type="checkbox"><h2><span class="badge">4</span>RDS PostgreSQL</h2></div>
+    <p class="meta">凭据落点：<code>NEXUS_RDS_HOST/PORT/DB/USER/PASSWORD</code>。</p>
+    <ol>
+      <li>区域 <code>cn-north-4</code> → <strong>关系型数据库 RDS → 创建实例 → PostgreSQL</strong>。</li>
+      <li>类型选<strong>基础版</strong>；规格选最低可用档；存储 20~40GiB；VPC/子网必须与 ECS 一致。</li>
+      <li>安全组规则里放行 <code>5432</code>，源地址选 ECS 所在安全组（不要对公网开放）。</li>
+      <li>设置管理员账号与密码（当场记到本机 env 草稿），提交购买。</li>
+      <li>实例可用后 → <strong>创建数据库</strong>，名称 <code>nexus</code>。</li>
+      <li>记录实例详情里的<strong>内网地址</strong>和端口 <code>5432</code>。</li>
+    </ol>
+    <div class="note warn"><strong>关键顺序：</strong>prod 配置是 <code>spring.sql.init.mode=never</code>，首次启动前必须手工建表：<br>
+      <code>psql -h &lt;RDS内网地址&gt; -U &lt;用户&gt; -d nexus -f nexus-backend/src/main/resources/db/init-postgres.sql</code><br>
+      确认 9 张表可见后再启动后端，否则空库启动失败。</div>
+    <p><strong>留证：</strong>实例详情页内网地址 + 数据库列表页。密码不截图。</p>
+  </div>
+
+  <div class="card" id="s5">
+    <div class="step-title"><input type="checkbox"><h2><span class="badge">5</span>Redis</h2></div>
+    <p class="meta">凭据落点：<code>NEXUS_REDIS_HOST/PORT/PASSWORD</code>。用途：退出登录黑名单。</p>
+    <ol>
+      <li>区域 <code>cn-north-4</code> → <strong>分布式缓存服务 Redis → 创建实例</strong>。</li>
+      <li>版本 Redis 6/7，<strong>基础版 1GB 起</strong>，VPC/子网与 ECS 一致，设置连接密码。</li>
+      <li>记录内网地址与端口 <code>6379</code>。</li>
+    </ol>
+    <p><strong>留证：</strong>实例详情页内网地址 + 连接信息页（密码值不截图）。</p>
+  </div>
+
+  <div class="card" id="s6">
+    <div class="step-title"><input type="checkbox"><h2><span class="badge">6</span>OBS 桶</h2></div>
+    <p class="meta">凭据落点：<code>NEXUS_OBS_ENDPOINT/BUCKET</code>（AK/SK 在第 9 步）。用途：上传文件。</p>
+    <ol>
+      <li>对象存储服务 <strong>OBS → 创建桶</strong>：区域 <code>cn-north-4</code>，标准存储，桶名<strong>全局唯一</strong>（如 <code>nexus-demo-xxx-2026</code>），权限私有读写。</li>
+      <li>记录桶名；endpoint 固定为 <code>https://obs.cn-north-4.myhuaweicloud.com</code>。</li>
+    </ol>
+    <p><strong>留证：</strong>桶列表页（名称 + 区域）。</p>
+  </div>
+
+  <div class="card" id="s7">
+    <div class="step-title"><input type="checkbox"><h2><span class="badge warn">7</span>MaaS（区域例外）</h2></div>
+    <p class="meta">凭据落点：<code>NEXUS_AI_MAAS_BASE_URL/API_KEY/MODEL/COMPLETION_PATH</code>。</p>
+    <div class="note warn"><strong>与方案不同的一点：</strong>官方帮助中心（2026-11-23 更新）明确写明：开通预置模型服务<strong>仅支持「西南-贵阳一」</strong>。所以这一步要临时切换控制台区域；调用接口本身仍是全局端点 <code>https://api.modelarts-maas.com/v2/chat/completions</code>，与开通区域无关。</div>
+    <ol>
+      <li>控制台左上角区域切到 <strong>西南-贵阳一</strong>。</li>
+      <li>进入 <strong>ModelArts Studio（MaaS）</strong> → 左侧「模型推理 → 在线推理」→「预置服务」页签。</li>
+      <li>选一个文本模型（GLM / Kimi / DeepSeek 均可）→ 操作列「开通服务」→ 勾选声明 → 一键开通；状态变「开通」即可。按 Token 计费，不用不产生费用。</li>
+      <li>左侧「<strong>API Key 管理</strong>」→ 创建 API Key → 填标签、权限（演示选「全部」）→ 确定 → <strong>立即复制密钥存到本机</strong>；关闭后无法再次查看。</li>
+      <li>回到模型操作列「<strong>调用说明 / API调用</strong>」面板，<strong>完整复制接口 URL 和示例里的 model 值</strong>，然后按表拆分：</li>
+    </ol>
+    <table>
+      <tr><th>面板给出的 URL</th><th>BASE_URL</th><th>COMPLETION_PATH</th></tr>
+      <tr><td><code>https://api.modelarts-maas.com/v2/chat/completions</code></td><td><code>https://api.modelarts-maas.com</code></td><td><code>/v2/chat/completions</code></td></tr>
+      <tr><td><code>https://maas-api.cn-southwest-2.myhuaweicloud.com/v1/chat/completions</code></td><td><code>https://maas-api.cn-southwest-2.myhuaweicloud.com</code></td><td><code>/v1/chat/completions</code></td></tr>
+      <tr><td>其他形态</td><td colspan="2">域名归 BASE_URL、path 归 COMPLETION_PATH，照抄控制台，不套默认值</td></tr>
+    </table>
+    <div class="note danger">path 填错会 404。判据：400/401/403 = 路径存在；404 = 路径错；000 = 网络不通，不能判断 path。</div>
+    <p><strong>留证：</strong>模型开通页、调用说明面板 URL 全貌、API Key 创建成功提示。<strong>API Key 值不截图。</strong></p>
+  </div>
+
+  <div class="card" id="s8">
+    <div class="step-title"><input type="checkbox"><h2><span class="badge">8</span>OCR + IAM 用户</h2></div>
+    <p class="meta">凭据落点：<code>NEXUS_AI_OCR_IAM_ENDPOINT/ENDPOINT/USERNAME/PASSWORD/DOMAIN_NAME/PROJECT_ID</code>。</p>
+    <ol>
+      <li>区域切回 <code>cn-north-4</code> → 服务列表「文字识别 OCR」→ 总览 → 选择「通用类 → 通用文字识别」→ <strong>开通</strong>（按需，不用不收费）。</li>
+      <li>右上角用户名 → <strong>统一身份认证 IAM</strong> → 「用户组」→ 创建组 <code>nexus-ocr</code> → 授权 <code>OCR ReadOnlyAccess</code>（或更窄的自定义策略：仅通用文字识别调用权限）。</li>
+      <li>「用户」→ 创建用户 <code>nexus-ocr-user</code> → 勾选<strong>编程访问</strong> → 设密码 → 加入 <code>nexus-ocr</code> 组 → 创建。</li>
+      <li>右上角用户名 → <strong>我的凭证</strong> → 记录账号名（domain name）和 <code>cn-north-4</code> 对应的<strong>项目 ID</strong>。</li>
+      <li>固定值：IAM endpoint <code>https://iam.cn-north-4.myhuaweicloud.com</code>；OCR endpoint <code>https://ocr.cn-north-4.myhuaweicloud.com</code>。</li>
+    </ol>
+    <p><strong>留证：</strong>服务开通页、IAM 用户权限页、我的凭证页（ID 与密码值不截图）。</p>
+  </div>
+
+  <div class="card" id="s9">
+    <div class="step-title"><input type="checkbox"><h2><span class="badge">9</span>IAM AK/SK（专用于 OBS）</h2></div>
+    <p class="meta">凭据落点：<code>NEXUS_OBS_AK/SK</code>。</p>
+    <ol>
+      <li>IAM → 「用户」→ 创建用户 <code>nexus-obs-user</code>，勾选<strong>编程访问</strong>。</li>
+      <li>授权用自定义策略，限定第 6 步建的桶：允许 <code>obs:PutObject</code> / <code>obs:GetObject</code> / <code>obs:DeleteObject</code> / <code>obs:ListBucket</code>，资源限定该桶，不要给全桶全权限。</li>
+      <li>用户创建完成后 → 「访问密钥」→ <strong>创建访问密钥</strong> → 下载 CSV 或立即复制 AK/SK，存到本机安全位置（只显示一次）。</li>
+    </ol>
+    <p><strong>留证：</strong>用户列表页 + AK/SK 创建成功提示。<strong>AK/SK 值绝不截图。</strong></p>
+  </div>
+
+  <div class="card" id="after">
+    <h2><span class="badge ok">开通后</span>按这个顺序继续</h2>
+    <ol>
+      <li><strong>本机验收：</strong>复制 <code>nexus-ai/real-call.env.template</code> 为 <code>real-call.env</code>，填 MaaS 4 项 + OCR 6 项 + <code>NEXUS_AI_DEMO_SOURCE_ID</code>（A 上传接口返回的数字 ID），跑 <code>./verify-real-call.sh</code>。</li>
+      <li><strong>ECS 凭据：</strong><code>sudo cp deploy/nexus.env.template /etc/nexus/nexus.env</code> → 填值 → <code>sudo chmod 600 /etc/nexus/nexus.env</code>。</li>
+      <li><strong>建表：</strong>在第 4 步 RDS 上执行 <code>init-postgres.sql</code>（prod 不会自动建表）。</li>
+      <li><strong>部署：</strong><code>deploy/nexus-deploy.sh install → upload → start → health</code>；前端构建时注入 <code>NEXT_PUBLIC_API_BASE_URL=http://&lt;EIP&gt;:8080</code>。</li>
+      <li><strong>验收：</strong><code>curl http://&lt;EIP&gt;:8080/actuator/health</code> = UP；上传 → OCR → MaaS → 落库 → 风险 → Agent 全链路走一遍；<code>git grep</code> 确认无明文密钥。</li>
+    </ol>
+    <div class="note">所有配置项的落点与变量名对照见仓库 <code>deploy/ENV-VARIABLE-MAPPING.md</code>；端口与拓扑见 <code>docs/cloud-deployment-plan.md</code> v0.3。</div>
+  </div>
+
+  <p class="small">本清单只含操作路径与占位符，不含任何真实凭据。按复选框可在本地记录进度（刷新页面不保存）。</p>
+</div>
+</body>
+</html>
