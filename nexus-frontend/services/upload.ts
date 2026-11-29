@@ -104,7 +104,8 @@ async function fetchSourceFacts(sourceId: string): Promise<PageEnvelope<Fact>> {
 }
 
 /** 轮询抽取结果（契约 4.2 第二步）：sourceId 名下出现 active 事实即完成；
- * 超时后查来源详情：status=failed 明确失败，否则提示稍后查看。
+ * 每轮同步核对来源状态：parsed 且 0 条事实 → 立即完成（避免干等 60s 误报超时）；
+ * failed → 明确失败；超时 → 提示稍后在来源列表查看。
  */
 export async function pollExtraction(
   sourceId: string,
@@ -117,13 +118,17 @@ export async function pollExtraction(
       onProgress(100, "extracting");
       return page.records;
     }
+    const source = await request<{ status?: string }>(`/api/v1/sources/${sourceId}`);
+    if (source.status === "failed") {
+      throw new Error("AI 抽取失败，请检查文件内容后重新上传");
+    }
+    if (source.status === "parsed") {
+      onProgress(100, "extracting");
+      return [];
+    }
     onProgress(Math.min(95, Math.round(((POLL_TIMEOUT_MS - (deadline - Date.now())) / POLL_TIMEOUT_MS) * 100)), "extracting");
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }
 
-  const source = await request<{ status?: string }>(`/api/v1/sources/${sourceId}`);
-  if (source.status === "failed") {
-    throw new Error("AI 抽取失败，请检查文件内容后重新上传");
-  }
   throw new Error("抽取超时，请稍后在来源列表查看状态");
 }
