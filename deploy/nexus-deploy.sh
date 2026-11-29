@@ -95,8 +95,11 @@ upload_artifacts() {
   rm -rf "$FRONT_DIR"
   mkdir -p "$FRONT_DIR"
   cp -a "$front_src/." "$FRONT_DIR/"
+  # Next 16 的持久化路由缓存（.next/server/route-cache）会保留上次构建的首页 HTML；
+  # 不清会导致新路由/导航已入构建产物却仍返回旧页面（2026-11-29 Ask NEXUS 导航踩坑）。
+  rm -rf "$FRONT_DIR/.next/server/route-cache"
   chown -R nexus:nexus "$APP_DIR"
-  log "产物上传完成：jar=$APP_DIR/$JAR_NAME front=$FRONT_DIR"
+  log "产物上传完成：jar=$APP_DIR/$JAR_NAME front=$FRONT_DIR（已清 route-cache）"
 }
 
 # ---- 快速健康检查（免 root）：systemd → 端口 → HTTP ----
