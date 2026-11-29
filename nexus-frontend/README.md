@@ -20,6 +20,7 @@ npm run lint  # ESLint 检查
 | 路由 | 页面 | 阶段一状态 |
 | --- | --- | --- |
 | `/` | Dashboard · 个人智能驾驶舱（当前状态/目标进度/事件时间线/风险摘要/Agent 任务/今日行动/上传面板） | 已实现（Mock 数据） |
+| `/ask` | Ask NEXUS · 资料问答（自然语言提问 → 带引用回答 → 点开事实详情/原文片段） | 已实现（对接 `POST /api/v1/ask`，后端未就绪可开 Mock） |
 | `/world-model` | World Model · 实体关系图谱 | 骨架，阶段二接 ECharts |
 | `/intelligence-center` | Intelligence Center · 风险中心 | 半实现（复用 Mock 风险列表） |
 | `/decision-lab` | Decision Lab · 决策实验室 | 骨架，阶段四 |
@@ -32,14 +33,24 @@ npm run lint  # ESLint 检查
 nexus-frontend/
 ├── app/                # Next.js App Router 页面与全局布局
 ├── components/
-│   ├── dashboard/      # Dashboard 六大模块卡片组件
-│   ├── layout/         # side-nav（桌面）/ mobile-nav（移动端）全局导航
-│   └── upload/         # 文件上传交互组件（拖拽/选择/进度/结果）
-├── lib/                # constants.ts 全站常量、utils.ts 工具函数
-├── mock/               # Mock 数据（已标注，联调时替换为 services/ 真实接口）
-├── services/           # API 请求封装（upload.ts 当前为 Mock 实现）
+│   ├── ask/           # Ask NEXUS 对话面板 / 回答气泡（引用角标）/ 引用抽屉 / 空·错·降级态
+│   ├── dashboard/     # Dashboard 六大模块卡片组件
+│   ├── layout/        # side-nav（桌面）/ mobile-nav（移动端）全局导航
+│   └── upload/        # 文件上传交互组件（拖拽/选择/进度/结果）
+├── lib/                # constants.ts 全站常量、utils.ts 工具函数、ask-text.ts 回答标记解析与归一化
+├── mock/               # Mock 数据（已标注，联调时替换为 services/ 真实接口；ask.ts 为问答 Mock）
+├── services/           # API 请求封装（upload.ts 当前为 Mock 实现；ask.ts 问答、sources.ts 来源详情/原文下载）
 └── types/              # 全局 TypeScript 类型（含 Result<T> 契约包裹）
 ```
+
+### Ask NEXUS 问答页联调开关
+
+| 环境变量 | 作用 |
+| --- | --- |
+| `NEXT_PUBLIC_ASK_MOCK=true` | 后端 `POST /api/v1/ask` 未就绪时走 `mock/ask.ts`；开启后支持 `?preview=empty`（无证据）/ `degraded`（MaaS 降级）/ `error`（接口失败）预览三态 |
+| `NEXT_PUBLIC_USE_MOCK_DATA=true` | 驾驶舱暂无契约接口区块的 Mock 兜底（原有开关） |
+
+降级态依赖后端在 MaaS 异常时回传 `degraded: true`（契约待冻结的可选字段，缺失按正常态展示）。
 
 ## 已创建文件清单（阶段一）
 
