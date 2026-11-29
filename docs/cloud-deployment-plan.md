@@ -1,6 +1,6 @@
 # NEXUS 华为云接入与部署方案
 
-> 编写人：成员 A（后端与云架构）　日期：2026-11-23　状态：**方案，待拍板后实施**（云部署暂停：代金券未发放，券到后按本方案执行）
+> 编写人：成员 A（后端与云架构）　日期：2026-11-23　状态：**执行中**（2026-11-29 代金券已到账，按本方案执行；代码改造与 deploy/ 物料已就绪，见第 5 节）
 > 输入：用户 2026-11-23 拍板——部署形态 ① CodeArts 流水线；云资源现状仅华为云账号；区域由 A 决定。
 
 ## 1. 目标与范围
@@ -9,7 +9,7 @@
 
 - **范围内**：云资源开通清单、代码适配、CodeArts 流水线、部署脚本、端到端验收。
 - **范围外**：风险规则变更、Agent 授权级别调整（仍 L0–L2、不碰支付）、数据库表结构变更。
-- **基线**：先合并 PR #12（`feature/backend-a-events`）与 B 的 `feature/ai-b`，云部署基于合并后的 `develop`。
+- **基线**：`develop` HEAD `c8dfe39`（PR #30 / #33 / #34 / #32 / #31 均已合入），后端 158 测试全绿（2026-11-29 实跑）。
 
 ## 2. 现状盘点：代码就绪度
 
@@ -20,10 +20,10 @@
 | OBS 文件存储 | `ObsStorageProvider`（esdk-obs-java 3.26.9） | `NEXUS_OBS_*` | ✅ 代码就绪，缺桶与 AK/SK |
 | RDS PostgreSQL | `application-prod.yml` | `NEXUS_RDS_*` | ✅ 代码就绪，缺实例；首次需建表 |
 | Redis | `application-prod.yml` | `NEXUS_REDIS_*` | ✅ 代码就绪，缺实例 |
-| 云连通性日志 | `CloudConnectChecker`（RDS/Redis） | 启动自动跑 | ⚠️ OBS 探活 TODO |
-| CORS | `SecurityConfig.java:56` 写死 localhost | 无 | ❌ 上云必改 |
+| 云连通性日志 | `CloudConnectChecker`（RDS/Redis/OBS） | 启动自动跑 | ✅ OBS 探活已补（2026-11-24） |
+| CORS | `SecurityConfig` 已改为可配置白名单 | `NEXUS_CORS_ORIGINS` | ✅ 上云注入 EIP/域名即可 |
 | 前端 API 地址 | `http.ts:9`、`upload.ts:54` 已支持环境变量 | `NEXT_PUBLIC_API_BASE_URL` | ✅ 构建期注入即可，无需改码 |
-| 部署载体 | 无 Dockerfile / 部署脚本 / 流水线 | 无 | ❌ 本次新建 |
+| 部署载体 | `deploy/` 七件套（systemd×2 / nginx / 部署脚本 / 开通清单 / 变量映射） | `deploy/nexus-deploy.sh` | ✅ 已就绪，见 `deploy/README.md` |
 
 ## 3. 关键决策
 
@@ -40,7 +40,7 @@ MaaS 中国站新版为全局端点（`api.modelarts-maas.com`），不受此区
 
 ### 3.2 MaaS 端点适配（重要）
 
-代码现状：`AiProperties.Maas.baseUrl = https://maas-api.cn-southwest-2.myhuaweicloud.com`，`MaasLlmProvider.COMPLETION_PATH = "/v1/chat/completions"`。
+代码已于 2026-11-24 完成配置化改造：`AiProperties.Maas` 拆为 `baseUrl` + `completionPath`（默认 `/v1/chat/completions`），`MaasLlmProvider` 读取配置拼装；`application-prod.yml` 默认 `completion-path=/v2/chat/completions`。以下为背景说明与填值依据。
 
 华为云中国站现行 MaaS（ModelArts Studio）文档的调用地址为：
 
@@ -49,11 +49,11 @@ POST https://api.modelarts-maas.com/v2/chat/completions
 Authorization: Bearer $MAAS_API_KEY
 ```
 
-两代接口 **path 不同（`/v1` vs `/v2`）**，直接把新域名填进 `baseUrl` 会拼出 `/v1/` 而 404。本方案处理：
+两代接口 **path 不同（`/v1` vs `/v2`）**，直接把新域名填进 `baseUrl` 会拼出 `/v1/` 而 404。填值口径（已实现，照此填 env 即可）：
 
-1. `AiProperties.Maas` 新增 `completionPath`，默认 `/v1/chat/completions`（保持旧行为）。
-2. `MaasLlmProvider` 的 path 常量改为读配置。
-3. 以控制台模型「API调用」面板给出的**实际 URL** 为准：新端点填 `baseUrl=https://api.modelarts-maas.com`、`completionPath=/v2/chat/completions`；旧端点填区域域名 + `/v1/chat/completions`。
+1. 以控制台模型「API调用」面板给出的**实际 URL** 为准，域名归 `baseUrl`、path 归 `completionPath`。
+2. 新端点填 `baseUrl=https://api.modelarts-maas.com`、`completionPath=/v2/chat/completions`；旧端点填区域域名 + `/v1/chat/completions`。
+3. 判据：HTTP 400/401/403 = path 存在；404 = path 错；000 = 网络不通（不能作为 path 证据）。详见 `deploy/CLOUD-OPENING-CHECKLIST.md` 第 3 节。
 
 ### 3.3 代码源：GitHub 直连，不迁移仓库
 
@@ -73,13 +73,22 @@ CodeArts Build 支持 GitHub 代码源。项目三人协作已固定在 GitHub P
 
 前端 `NEXT_PUBLIC_API_BASE_URL` 在构建期注入 EIP 地址；nginx 同源反代为可选优化，不改变现有 `http.ts`。
 
+**演示端口口径（2026-11-29 明确，避免部署踩坑）**：用户 11-23 已拍板方案 ①「EIP:8080 直连，规避备案」。该口径下**不启用 nginx 80 站点**（`deploy/nginx-nexus.conf` 监听 80，国内未备案 EIP 的 80 不可用，属于有域名备案后的可选优化），而是：
+
+- 安全组放行 **8080（后端）与 3000（前端）**；
+- 前端构建期 `NEXT_PUBLIC_API_BASE_URL=http://<EIP>:8080`（与 `deploy/README.md` 一致）；
+- `NEXUS_CORS_ORIGINS=http://<EIP>:3000`（浏览器从 3000 访问 8080 属跨域，必须放行）；
+- 健康验证用 `curl http://<EIP>:8080/actuator/health`，公网 Demo 入口是 `http://<EIP>:3000`。
+
+若后续域名备案完成要走 80/443 同源（nginx 反代），届时把 `NEXT_PUBLIC_API_BASE_URL` 改为域名根路径、`NEXUS_CORS_ORIGINS` 改为域名，并启用 `nginx-nexus.conf`——属阶段 5 可选优化，不影响首次交付。
+
 ## 4. 云资源开通清单（当前仅有账号）
 
 | # | 资源 | 建议规格 | 用途 | 凭据落点 |
 | --- | --- | --- | --- | --- |
 | 1 | CodeArts | 免费版 | 构建 + 部署流水线 | 控制台授权 |
 | 2 | ECS | 2vCPU/4GiB，系统盘 ≥80GiB，Ubuntu/CentOS，绑 EIP | 前后端运行载体 | SSH 密钥 |
-| 3 | VPC / 安全组 | 默认 VPC + 安全组放行 22/80/443/8080 | 网络与访问控制 | — |
+| 3 | VPC / 安全组 | 默认 VPC + 安全组放行 22/3000/8080（80/443 仅备案后 nginx 同源可选） | 网络与访问控制 | — |
 | 4 | RDS PostgreSQL | 基础版，与主账号同区域 | 生产库 | `NEXUS_RDS_*` |
 | 5 | Redis | 基础版 1GB 起，同区域 | 退出黑名单 | `NEXUS_REDIS_*` |
 | 6 | OBS 桶 | 标准存储，同区域，桶名全局唯一 | 上传文件 | `NEXUS_OBS_BUCKET/AK/SK` |
@@ -89,17 +98,17 @@ CodeArts Build 支持 GitHub 代码源。项目三人协作已固定在 GitHub P
 
 **成本提醒**：以上多为按量计费，MaaS 按 Token、OCR 按次计费。Demo 验收后及时释放按需资源；比赛答辩前保留最低可用集。国内 EIP 用 80 端口需域名备案，演示阶段可先用 `EIP:8080` 直连，避免备案周期。
 
-## 5. 代码改造清单（拍板后执行）
+## 5. 代码改造清单（✅ 全部完成，2026-11-24 实跑 87 测试）
 
-| # | 文件 | 改动 | 优先级 |
-| --- | --- | --- | --- |
-| 1 | `SecurityConfig.java` | CORS 白名单改可配置 `NEXUS_CORS_ORIGINS`，默认保留 localhost | P0 |
-| 2 | `AiProperties.java` | `Maas` 增 `completionPath` 字段 | P0 |
-| 3 | `MaasLlmProvider.java` | path 常量改读配置，兼容 v1/v2 | P0 |
-| 4 | `application-prod.yml` | 显式 `nexus.ai.mode: real`；补 CORS/凭据占位 | P0 |
-| 5 | `deploy/`（新增） | systemd unit + nginx 配置 + 启停脚本 | P0 |
-| 6 | `CloudConnectChecker.java` | 补 OBS 探活（阶段 5 收尾） | P1 |
-| 7 | `nexus-frontend/` | **无需改码**，构建时注入 `NEXT_PUBLIC_API_BASE_URL` | — |
+| # | 文件 | 改动 | 优先级 | 状态 |
+| --- | --- | --- | --- | --- |
+| 1 | `SecurityConfig.java` | CORS 白名单改可配置 `NEXUS_CORS_ORIGINS`，默认保留 localhost | P0 | ✅ |
+| 2 | `AiProperties.java` | `Maas` 增 `completionPath` 字段 | P0 | ✅ |
+| 3 | `MaasLlmProvider.java` | path 常量改读配置，兼容 v1/v2 | P0 | ✅ |
+| 4 | `application-prod.yml` | 显式 `nexus.ai.mode: real`；补 CORS/凭据占位 | P0 | ✅ |
+| 5 | `deploy/`（新增） | systemd unit×2 + nginx 配置 + 启停脚本 + 开通清单 + 变量映射 | P0 | ✅ |
+| 6 | `CloudConnectChecker.java` | 补 OBS 探活 | P1 | ✅ |
+| 7 | `nexus-frontend/` | **无需改码**，构建时注入 `NEXT_PUBLIC_API_BASE_URL` | — | ✅ |
 
 首次部署 RDS 时必须手工执行 `init-postgres.sql`（prod 为 `sql.init.mode=never`），否则空库无表、启动即失败。
 
@@ -131,14 +140,14 @@ CodeArts Build 支持 GitHub 代码源。项目三人协作已固定在 GitHub P
 
 ## 8. 执行阶段
 
-| 阶段 | 内容 | 产出 |
-| --- | --- | --- |
-| 0 | 合并 PR #12 与 B 分支到 develop | 部署基线（已完成：基线 `db8cf61`（PR #30 已合入），后端 138 测试全绿，云部署仍未启动） |
-| 1 | 开通 4 节资源，凭据填本地 env（不入库） | 资源清单与连接信息 |
-| 2 | 执行 5 节代码改造，本地构建验证 | 窄范围 PR |
-| 3 | 本地连真实云服务跑 `verify-real-call.sh` + `postgres` profile | 真实调用验收记录 |
-| 4 | 配置 CodeArts 流水线，部署 ECS，建表，端到端验收 | 公网 Demo + 截图 |
-| 5 | 补 OBS 探活、整理日志与截图，回填收集表部署链接 | 比赛佐证材料 |
+| 阶段 | 内容 | 产出 | 状态 |
+| --- | --- | --- | --- |
+| 0 | 合并 PR #12 与 B 分支到 develop | 部署基线 `c8dfe39`，158 测试全绿 | ✅ 2026-11-29 |
+| 1 | 开通 4 节 9 项资源，凭据填本机 env（不入库） | 资源清单、连接信息、逐项截图 | 🔴 当前阶段（券已到账） |
+| 2 | 执行 5 节代码改造，本地构建验证 | 6 项改造 + deploy/ 七件套 | ✅ 2026-11-24 |
+| 3 | 本地连真实云服务跑 `verify-real-call.sh` | 真实调用验收记录（脱敏） | ⬜ 待阶段 1 |
+| 4 | 配置 CodeArts 流水线，部署 ECS，建表，端到端验收 | 公网 Demo + 截图 | ⬜ 待阶段 3 |
+| 5 | 整理日志与截图，回填收集表部署链接 | 比赛佐证材料 | ⬜ 待阶段 4 |
 
 ## 9. 验收清单
 
@@ -156,7 +165,7 @@ CodeArts Build 支持 GitHub 代码源。项目三人协作已固定在 GitHub P
 2. Agent 仅 L0–L2，不碰支付交易。
 3. 凭据只进环境变量与控制台凭据管理，不进仓库、不进日志、不进对话。
 
-## 11. 待拍板
+## 11. 关键决策记录（2026-11-23 已拍板，按推荐项执行）
 
 | # | 事项 | A 的建议 |
 | --- | --- | --- |
@@ -171,3 +180,5 @@ CodeArts Build 支持 GitHub 代码源。项目三人协作已固定在 GitHub P
 | --- | --- | --- | --- |
 | v0.1 | 2026-11-23 | 首版：现状、区域/端点决策、资源清单、改造点、流水线、验收 | A |
 | v0.2 | 2026-11-23 | 阶段 0 完成（基线 `f3c624f`）；标注代金券未发放、云部署暂停 | A |
+| v0.3 | 2026-11-24 | 6 项云改造 + deploy/ 七件套完成（87 测试全绿）；MaaS v1/v2 判定预演；env 变量映射核对 | A |
+| v0.4 | 2026-11-29 | 代金券到账，状态转「执行中」；基线更新为 `c8dfe39`（158 测试）；就绪度表与阶段状态同步实际；阶段 1 资源开通为当前任务 | A |

@@ -19,7 +19,7 @@
 | --- | --- | --- | --- | --- | --- |
 | 1 | CodeArts | 开通免费版 → 新建 Scrum 项目 NEXUS → 编译构建新建任务，代码源选 GitHub `develop` | 控制台授权（无 env 变量） | 项目首页 + 代码源绑定成功页 | ☐ |
 | 2 | ECS + EIP | 2vCPU/4GiB、系统盘 ≥80GiB、Ubuntu/CentOS，绑定 EIP；演示用 EIP:8080 规避备案（方案 4 节） | SSH 密钥（本机保管） | 实例列表页 + EIP 绑定页 | ☐ |
-| 3 | VPC / 安全组 | 默认 VPC；安全组放行 22 / 80 / 443 / 8080 | — | 安全组入方向规则页 | ☐ |
+| 3 | VPC / 安全组 | 默认 VPC；演示口径放行 **22 / 3000 / 8080**（80/443 仅域名备案后启用 nginx 同源时再放） | — | 安全组入方向规则页 | ☐ |
 | 4 | RDS PostgreSQL | 基础版、同区域、记录内网地址与端口 | `NEXUS_RDS_HOST/PORT/DB/USER/PASSWORD` | 实例详情页（内网地址）+ 账号创建页 | ☐ |
 | 5 | Redis | 基础版 1GB 起、同区域 | `NEXUS_REDIS_HOST/PORT/PASSWORD` | 实例详情页（内网地址）+ 连接信息页 | ☐ |
 | 6 | OBS 桶 | 标准存储、同区域、桶名全局唯一 | `NEXUS_OBS_ENDPOINT/BUCKET` | 桶列表页（名称 + 区域） | ☐ |

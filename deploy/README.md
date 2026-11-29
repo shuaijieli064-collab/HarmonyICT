@@ -9,7 +9,7 @@
 | --- | --- |
 | `nexus-backend.service` | systemd unit：以 `prod` profile 启动后端 jar |
 | `nexus-frontend.service` | systemd unit：`next start` 启动前端（:3000） |
-| `nginx-nexus.conf` | nginx 站点：`/api` 反代 :8080，其余走 :3000，上传上限 20M |
+| `nginx-nexus.conf` | nginx 站点：`/api` 反代 :8080，其余走 :3000，上传上限 20M（**仅域名备案后同源部署时启用**；演示口径 EIP:3000/8080 直连无需 nginx） |
 | `nexus-deploy.sh` | 安装 / 上传 / 启停 / 状态 / 健康检查脚本 |
 
 ## 2. 首次部署步骤（在 ECS 上，Ubuntu/CentOS）
