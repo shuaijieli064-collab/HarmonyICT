@@ -337,3 +337,58 @@ Query：`page`、`pageSize`、`status`（可选：pending/parsing/parsed/failed�
 | `GET /api/v1/facts/{id}/history` | 事实 supersede 链版本回溯 | 链式失效保留的全部版本按时间倒序；世界模型「历史」展开 |
 | `POST /api/v1/risks/scan` | 手动触发一次全量风险扫描 | 免等 60s 定时；返回 `data: { "created": <本轮新增风险数> }`；前端「立即扫描」 |
 | `POST /api/v1/risks/snapshots/demo-history?days=14` | 演示快照注入 | 仅 `local` profile（`DemoSnapshotController` 标注 `@Profile("local")`），**prod 无此端点**；`days` 默认 14、上限 30，幂等（已有快照日期跳过，不覆盖真实数据） |
+---
+
+## 11. Ask NEXUS 资料问答（最终版冲刺 P0-1，2026-11-29）
+
+> 契约以 `docs/final-version-sprint.md` 第 1 节为冻结口径，本节补充实现约定供 C 端联调。需 JWT 认证，沿用 `Result<T>` 包裹。
+
+### 11.1 提问 `POST /api/v1/ask`
+
+请求体：
+
+```json
+{ "question": "我的笔记本保修什么时候到期？" }
+```
+
+- `question` 必填，1–500 字；为空/超长返回 `90001`；未登录 `401`。
+
+响应 `data`（严格四字段；示例为字段示意，id 取值与真实输出见 `nexus-ai/ACCEPTANCE-RECORD.md` 第 9 节）：
+
+```json
+{
+  "answer": "你的笔记本保修到期日是 2027-06-01[1]。",
+  "confidence": 0.86,
+  "citations": [
+    { "type": "fact", "id": "123", "snippet": "warranty_until=2027-06-01",
+      "sourceId": "45", "sourceName": "warranty-invoice.pdf" }
+  ],
+  "retrievedAt": "2026-11-30T10:00:00Z"
+}
+```
+
+| 字段 | 约定 |
+| --- | --- |
+| `answer` | 模型基于证据生成；文本中的 `[n]` 对应 `citations[n-1]`（n 从 1 起），前端渲染为可点引用 |
+| `confidence` | 0–1 两位小数；由证据相关度与事实置信度计算，不取模型自报值；无引用时为 `0.0` |
+| `citations[].type` | `fact` / `event` / `source`（source 为原文分片）；最多 5 条 |
+| `citations[].id` | fact → 事实 id；event → 事件 id；source → 分片 id（分片无独立查询接口，跳转用 `sourceId`） |
+| `sourceId` / `sourceName` | 人工录入的事实为 `null`；id 为字符串，与其他接口一致（Long 序列化为字符串防 JS 精度丢失） |
+| `retrievedAt` | ISO 8601 UTC 秒级 |
+
+引用跳转：`fact` → `GET /api/v1/facts/{id}`；`event` → `GET /api/v1/events/{id}`；`source` → `GET /api/v1/sources/{sourceId}`（原文内容 `.../content`）。
+
+### 11.2 三种状态（对应 C-3 空/错/加载态）
+
+| 状态 | 识别方式 | 表现 |
+| --- | --- | --- |
+| 无证据 | `citations` 为空且 `answer` 为「资料中没有找到相关内容。」 | `confidence=0.0`；模型判定证据不足时同样走此形态，不编造 |
+| MaaS 降级 | 响应头 `X-Nexus-Ask-Degraded: true` | 响应体结构不变，`answer` 为「当前为资料摘要模式（模型服务暂不可用）…」+ 证据列表，仍带引用 |
+| 接口失败 | `code != 0`（如 `90000`） | 前端按通用错误处理 |
+
+### 11.3 实现要点（A-4 / A-5 / B-1 / B-2）
+
+- 检索只按服务端上下文的 `user_id` 召回：`world_facts`（active）+ `world_events` + `source_chunks`；实体名包含匹配 + 关键词 `UPPER(col) LIKE UPPER(...)`（ILIKE 等价写法，H2/PG 通用），不依赖中文分词插件。
+- 重排：词面相关性打分恒可用；候选 ≥ 6 条且 MaaS 可用时再调一次 `ask-rerank` 模板做语义重排，失败自动回退词面顺序。
+- 回答生成用 `ask-answer` 模板；模型输出中无任何有效证据编号时丢弃输出改走模板（无引用不输出结论）。
+- 配置：`nexus.ai.ask.rerank-enabled`（默认 `true`，现场可关）、`top-k`（5）、`rerank-min-candidates`（6）、`rerank-candidate-limit`（12）、`answer-temperature`（0.2）。
