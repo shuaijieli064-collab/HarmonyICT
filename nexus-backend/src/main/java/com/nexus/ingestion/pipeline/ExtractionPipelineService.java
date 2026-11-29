@@ -7,8 +7,10 @@ import com.nexus.ai.dto.ExtractionRequest;
 import com.nexus.ingestion.storage.StorageProvider;
 import com.nexus.world.dto.EventCreateRequest;
 import com.nexus.world.dto.FactCreateRequest;
+import com.nexus.world.entity.SourceChunk;
 import com.nexus.world.entity.WorldEvent;
 import com.nexus.world.entity.WorldSource;
+import com.nexus.world.mapper.SourceChunkMapper;
 import com.nexus.world.mapper.WorldEventMapper;
 import com.nexus.world.mapper.WorldSourceMapper;
 import com.nexus.world.service.WorldEntityService;
@@ -35,6 +37,8 @@ import java.util.Map;
  * 实体 find-or-create（归一化幂等）→ 事实与事件落库 → 状态机回写。
  *
  * 状态机（契约 4.2，供 C 轮询）：pending → parsing → parsed / failed。
+ * 原文分片（最终版冲刺 A-2）：文本提取后先删后插写 source_chunks，供 Ask NEXUS 检索引用原文；
+ * 分片失败只记日志，不影响事实抽取主链路。
  * 幂等：已 parsing/parsed 的来源跳过重复触发；事实重抽由 P1-5 唯一键 + 服务层链式失效兜底；
  * 事件按 (user_id, source_id, event_type, occurred_at, title) 应用层查重
  * （2026-11-23 与 B 契约 f60bb4d 第 6 节对齐，不加 DDL）。
@@ -59,6 +63,7 @@ public class ExtractionPipelineService {
 
     private final WorldSourceMapper sourceMapper;
     private final WorldEventMapper eventMapper;
+    private final SourceChunkMapper chunkMapper;
     private final StorageProvider storageProvider;
     private final SourceTextExtractor textExtractor;
     private final ExtractionProvider extractionProvider;
@@ -68,12 +73,14 @@ public class ExtractionPipelineService {
     private final ObjectMapper objectMapper;
 
     public ExtractionPipelineService(WorldSourceMapper sourceMapper, WorldEventMapper eventMapper,
+                                     SourceChunkMapper chunkMapper,
                                      StorageProvider storageProvider, SourceTextExtractor textExtractor,
                                      ExtractionProvider extractionProvider, WorldEntityService entityService,
                                      WorldFactService factService, WorldEventService eventService,
                                      ObjectMapper objectMapper) {
         this.sourceMapper = sourceMapper;
         this.eventMapper = eventMapper;
+        this.chunkMapper = chunkMapper;
         this.storageProvider = storageProvider;
         this.textExtractor = textExtractor;
         this.extractionProvider = extractionProvider;
@@ -115,6 +122,7 @@ public class ExtractionPipelineService {
         if (text.maxPage() > 0) {
             source.setPageCount(text.maxPage());
         }
+        writeChunks(userId, source.getId(), text);
 
         ExtractionRequest.ExtractionResult result = extractionProvider.extract(
                 new ExtractionRequest(source.getId().toString(), text.fullText(), SCHEMA_HINTS));
@@ -136,6 +144,36 @@ public class ExtractionPipelineService {
                 ? List.of() : result.events();
         for (ExtractionRequest.ExtractedEvent event : events) {
             persistEvent(userId, source.getId(), event, entityIds);
+        }
+    }
+
+    /**
+     * 写入原文分片：先按 (user_id, source_id) 删除旧分片再插入，重抽幂等且不触碰其他用户数据。
+     * 分片只服务问答引用，失败不改变来源状态、不阻断事实抽取。
+     */
+    void writeChunks(Long userId, Long sourceId, SourceTextExtractor.ExtractedText text) {
+        try {
+            List<SourceChunker.Chunk> chunks = SourceChunker.chunk(
+                    text == null ? null : text.fullText(),
+                    text == null ? null : text.blocks());
+            chunkMapper.delete(new LambdaQueryWrapper<SourceChunk>()
+                    .eq(SourceChunk::getUserId, userId)
+                    .eq(SourceChunk::getSourceId, sourceId));
+            Instant now = Instant.now();
+            for (SourceChunker.Chunk chunk : chunks) {
+                SourceChunk entity = new SourceChunk();
+                entity.setUserId(userId);
+                entity.setSourceId(sourceId);
+                entity.setChunkIndex(chunk.index());
+                entity.setPage(chunk.page());
+                entity.setContent(chunk.content());
+                entity.setCreatedAt(now);
+                chunkMapper.insert(entity);
+            }
+            log.info("原文分片写入完成 sourceId={} userId={} chunks={}", sourceId, userId, chunks.size());
+        } catch (Exception e) {
+            log.warn("原文分片写入失败，不影响事实抽取 sourceId={} userId={} reason={}",
+                    sourceId, userId, e.getMessage());
         }
     }
 

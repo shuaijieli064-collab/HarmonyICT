@@ -17,6 +17,7 @@
 7. **PR #1 review 对齐变更（2026-11-22，阶段二）**：① `world_facts` 补 `value_type` / `unit` / `normalized_value` / `fact_status` / `evidence` 五列，`world_sources` 补 `sha256` / `page_count` / `uploaded_at` 三列（对齐 B 侧 `extraction-schema.md` 输出，移交清单 P0-2/P0-3）；② `world_risks.level` 枚举 `mid` 改 `medium`（C 端前端已按 medium 实现）；③ `source_id` 类型拍板：保持 BIGINT，B 侧抽取时透传 A 上传接口返回的 `sourceId`，禁止自造 UUID。详见 PR #1 review 意见与 `ResultCode.java` 新增的 90011-90013 抽取校验错误码。
 8. **PR #2 review 拍板变更（2026-11-22，阶段二）**：`tasks` 补 `related_fact_id BIGINT REFERENCES world_facts(id)`——B 编排器 create_task payload 携带的 `relatedFactId` 由 A 侧执行器透传落库（原执行器不消费会丢失任务与来源事实的关联），与 `risk_id` 风险溯源设计对称。创建任务时校验该事实存在且属于当前用户，不存在返回 `20102`。
 9. **events 接入变更（2026-11-23）**：`tasks.source_type` 枚举补 `extracted`（`schema.sql` 与 `init-postgres.sql` 两处同步）；`world_events` 结构不变。事件按 `(user_id, source_id, title, occurred_at)` 应用层查重，不新增唯一键；`event_type` 10→6 映射见 `docs/events-ingestion-plan.md` 第 3.4 节。
+10. **Ask NEXUS 原文分片变更（2026-11-29，最终版冲刺）**：新增 `source_chunks(id, source_id, user_id, chunk_index, page, content, created_at)`，由 `ExtractionPipelineService` 在文本提取后写入（先按 `(user_id, source_id)` 删除再插入，幂等）。`schema.sql` / `V1__init.sql` / `init-postgres.sql` 三份同步，另附 `V2__source_chunks.sql` 供已初始化库增量升级（全部 `IF NOT EXISTS`）。
 
 ## 2. ER 关系
 
@@ -31,6 +32,7 @@ erDiagram
     world_entities ||--o{ world_facts : "作为主语"
     world_sources ||--o{ world_facts : "佐证"
     world_sources ||--o{ world_events : "佐证"
+    world_sources ||--o{ source_chunks : "切分为原文分片"
     world_risks ||--o{ tasks : "派生行动"
     agent_runs ||--o{ agent_action_logs : "操作流水"
 
@@ -63,6 +65,14 @@ erDiagram
         numeric confidence
         timestamp valid_from
         timestamp valid_until
+    }
+    source_chunks {
+        bigint id PK
+        bigint user_id FK
+        bigint source_id FK
+        int chunk_index
+        int page
+        text content
     }
     world_events {
         bigint id PK
@@ -179,6 +189,22 @@ CREATE TABLE IF NOT EXISTS world_sources (
 );
 CREATE INDEX IF NOT EXISTS idx_ws_user_status ON world_sources (user_id, status);
 CREATE INDEX IF NOT EXISTS idx_ws_user_sha256 ON world_sources (user_id, sha256);
+
+-- 原文分片表（2026-11-29 最终版冲刺 P0-1 Ask NEXUS，契约见 final-version-sprint.md 第 1 节）：
+-- 上传抽取时按段落切分写入，供问答检索引用原文；user_id 冗余存储以满足隔离红线（查询带 user_id）；
+-- (source_id, chunk_index) 唯一，重抽先删后插保证幂等；已上线库由 V2__source_chunks.sql 增量建表
+CREATE TABLE IF NOT EXISTS source_chunks (
+    id          BIGINT PRIMARY KEY,
+    source_id   BIGINT       NOT NULL REFERENCES world_sources(id),
+    user_id     BIGINT       NOT NULL REFERENCES users(id),
+    chunk_index INT          NOT NULL,                    -- 分片序号，从 0 起按原文顺序递增
+    page        INT,                                       -- 所属页码（OCR 可得分页时回填，纯文本为空）
+    content     TEXT         NOT NULL,                    -- 分片正文（段落级，单片段不超过 ~1200 字）
+    created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_source_chunk UNIQUE (source_id, chunk_index)
+);
+CREATE INDEX IF NOT EXISTS idx_sc_user_source ON source_chunks (user_id, source_id);
+COMMENT ON TABLE source_chunks IS '资料原文分片表：Ask NEXUS 问答检索的原文证据来源，与 world_sources 同生命周期';
 
 CREATE TABLE IF NOT EXISTS world_facts (
     id           BIGINT PRIMARY KEY,
