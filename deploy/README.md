@@ -10,7 +10,9 @@
 | `nexus-backend.service` | systemd unit：以 `prod` profile 启动后端 jar |
 | `nexus-frontend.service` | systemd unit：`next start` 启动前端（:3000） |
 | `nginx-nexus.conf` | nginx 站点：`/api` 反代 :8080，其余走 :3000，上传上限 20M（**仅域名备案后同源部署时启用**；演示口径 EIP:3000/8080 直连无需 nginx） |
-| `nexus-deploy.sh` | 安装 / 上传 / 启停 / 状态 / 健康检查脚本；`install` 不启用 nginx，备案后可用 `enable-nginx` 显式启用 |
+| `nexus-deploy.sh` | 安装 / 上传 / 启停 / 状态 / 健康检查脚本；`health` 免 root 快检（systemd / 端口 / 双探活 / 前端），`pre-demo <EIP>` 演示前一键自检（叠加云连通性日志 / 凭据齐备性 / 资源 / 公网）；`install` 不启用 nginx，备案后可用 `enable-nginx` 显式启用 |
+| `HEALTH-CHECK.md` | 16 项逐服务健康检查命令、演示前自检清单（T-30/T-20/T-10/T-0）、常见故障速查（W-2） |
+| `OBS-LIFECYCLE.md` + `obs-lifecycle.json` | OBS 桶生命周期策略方案：30 天转低频 + 清理碎片；控制台 / obsutil 两种下发方式；与预签名下载的衔接（W-1） |
 
 ## 2. 首次部署步骤（在 ECS 上，Ubuntu/CentOS）
 
@@ -65,7 +67,8 @@ psql -h <RDS内网地址> -U <用户> -d nexus -f nexus-backend/src/main/resourc
 - `curl http://<EIP>:8080/actuator/health` → `{"status":"UP"}`
 - 启动日志 `journalctl -u nexus-backend -n 200` 出现 `[rds]/[redis]/[obs]` 连通性结果（OBS 无凭据时为 SKIPPED，生产应 OK）
 - 上传 → OCR → MaaS → 落库 → 风险 → Agent 全链路公网可演示
-- `sudo ./nexus-deploy.sh health` 后端与前端均正常
+- `sudo ./nexus-deploy.sh health` 后端与前端均正常；演示前 `sudo ./nexus-deploy.sh pre-demo <EIP>` 失败项 = 0（逐项口径见 `HEALTH-CHECK.md`）
+- 引用点开原文：`GET /api/v1/sources/{id}/download-url` 返回 OBS 预签名直链，浏览器可直接打开（契约 `api-specification.md` 4.5）
 
 ## 6. 回退
 
