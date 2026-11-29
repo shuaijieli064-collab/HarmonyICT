@@ -10,7 +10,7 @@
 | `nexus-backend.service` | systemd unit：以 `prod` profile 启动后端 jar |
 | `nexus-frontend.service` | systemd unit：`next start` 启动前端（:3000） |
 | `nginx-nexus.conf` | nginx 站点：`/api` 反代 :8080，其余走 :3000，上传上限 20M（**仅域名备案后同源部署时启用**；演示口径 EIP:3000/8080 直连无需 nginx） |
-| `nexus-deploy.sh` | 安装 / 上传 / 启停 / 状态 / 健康检查脚本 |
+| `nexus-deploy.sh` | 安装 / 上传 / 启停 / 状态 / 健康检查脚本；`install` 不启用 nginx，备案后可用 `enable-nginx` 显式启用 |
 
 ## 2. 首次部署步骤（在 ECS 上，Ubuntu/CentOS）
 
@@ -27,13 +27,15 @@ sudo chmod 600 /etc/nexus/nexus.env
 #    后端：mvn -q clean package -pl nexus-backend -am
 #    前端：cd nexus-frontend && NEXT_PUBLIC_API_BASE_URL=http://<EIP>:8080 npm ci && npm run build
 
-# 4) 安装 unit + nginx，上传产物，启动
+# 4) 安装 unit（不启用 nginx），上传产物，启动
 sudo ./deploy/nexus-deploy.sh install
 sudo ./deploy/nexus-deploy.sh upload \
   nexus-backend/target/nexus-backend-0.1.0-SNAPSHOT.jar nexus-frontend
 sudo ./deploy/nexus-deploy.sh start
 sudo ./deploy/nexus-deploy.sh health
 ```
+
+**nginx 为可选项**：演示口径为 EIP:3000/8080 直连，`install` 不会启用 nginx 80。仅当域名备案完成、要走 80/443 同源反代时，才显式执行 `sudo ./deploy/nexus-deploy.sh enable-nginx`，并同步把 `NEXT_PUBLIC_API_BASE_URL` 改为域名根路径、`NEXUS_CORS_ORIGINS` 改为域名后重新构建前端、重启服务。
 
 ## 3. 凭据变量清单（`/etc/nexus/nexus.env`）
 
