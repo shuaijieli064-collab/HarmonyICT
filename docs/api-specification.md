@@ -117,6 +117,30 @@ Query：`page`、`pageSize`、`status`（可选：pending/parsing/parsed/failed�
 
 ### 4.4 来源详情 `GET /api/v1/sources/{sourceId}`
 
+### 4.5 来源原文下载直链 `GET /api/v1/sources/{sourceId}/download-url`（2026-11-29 新增，服务 Ask NEXUS 引用点开原文）
+
+用途：问答引用 `type=source` 时"点开原文"统一入口。后端按存储实现决定返回形态，**前端只需 `window.open(data.url)`**，不必区分云上/本地。
+
+响应 `data`：
+```json
+{
+  "sourceId": "1948...",
+  "provider": "huawei-obs",
+  "url": "https://<bucket>.obs.<region>.myhuaweicloud.com/1/202611/<uuid>.pdf?AccessKeyId=...&Expires=...&Signature=...",
+  "expiresAt": "2026-11-29T11:30:00Z"
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `provider` | `huawei-obs`：`url` 为 OBS **预签名 GET 直链**，短时效（默认 10 分钟，上限 1 小时），免 JWT 可直接打开；`local`：`url` 为后端相对路径 `/api/v1/sources/{sourceId}/content`，需带 JWT（`fetch` 后 blob 打开），`expiresAt` 为 `null` |
+| `expiresAt` | 直链失效时间（ISO 8601）；过期后前端重新调用本接口取新链接即可 |
+
+约定：
+1. 归属校验与 4.4 同口径：`sourceId` 不属于当前用户 → `90002`，不泄漏资源是否存在。
+2. 预签名 URL 内含 AK 标识与派生签名，**禁止写入日志、禁止落库、禁止回传给非归属用户**；只走响应体一次性下发。
+3. 该接口不改既有 `GET /{sourceId}/content` 的行为（流式下载保留作回退）。
+
 ## 5. 世界模型 CRUD
 
 ### 5.1 实体
