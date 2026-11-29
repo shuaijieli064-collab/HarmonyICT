@@ -9,9 +9,10 @@ import { useIsLoggedIn } from "@/hooks/use-auth";
 import { FACT_STATUS_MAP } from "@/lib/constants";
 import type { AgentActionLog, AgentRun, Fact, RunDetail } from "@/types";
 
-/** Agent 中心面板（已切真实接口）：发起执行 → 编排 → L2 授权。
+/** Agent 中心面板（已切真实接口）：发起执行 → 编排 → L1 确认 / L2 授权。
  * 契约 8：authorize(approve=true) 后后端立即真实执行动作（create_task / update_fact），
- * 授权完成后刷新 run 详情与任务列表（端到端演示链路最后一环）。
+ * 后端将 L1（执行前确认）与 L2（须授权）统一收敛到 authorize 入口，
+ * 前端须为两者都渲染确认/授权按钮，否则动作会永远停在 pending。
  */
 
 const RUN_STATUS_TEXT: Record<string, { label: string; className: string }> = {
@@ -58,7 +59,7 @@ export default function RunsPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  /** L2 授权二次确认：处于确认态的日志 id（对齐答辩脚本的显式授权交互） */
+  /** 确认/授权二次确认：处于确认态的日志 id（对齐答辩脚本的显式授权交互） */
   const [confirmingLogId, setConfirmingLogId] = useState<string | null>(null);
   /** 审计时间线刷新版本号：授权/刷新执行详情后 +1，触发时间线重新拉取分页接口 */
   const [auditRefreshKey, setAuditRefreshKey] = useState(0);
@@ -116,7 +117,7 @@ export default function RunsPanel() {
       const [records, nextDetail] = await Promise.all([fetchRuns(), fetchRunDetail(run.id)]);
       setRuns(records);
       setDetail(nextDetail);
-      setNotice("执行记录已创建，点击「执行编排」让 Agent 开始工作");
+      setNotice("编排已完成，请在下方对操作逐条「确认/授权」以真实执行");
     } catch (err) {
       showError(err, "创建执行记录失败");
     } finally {
@@ -140,7 +141,7 @@ export default function RunsPanel() {
     }
   };
 
-  /** L2 授权（契约 8）：approve=true 后后端立即真实执行，须刷新详情与任务列表 */
+  /** L1 确认 / L2 授权（契约 8）：approve=true 后后端立即真实执行，须刷新详情与任务列表 */
   const onAuthorize = async (runId: string, logIds: string[], approve: boolean) => {
     setBusy(true);
     setError(null);
@@ -162,8 +163,12 @@ export default function RunsPanel() {
     }
   };
 
-  const pendingL2Logs =
-    detail?.logs.filter((log) => log.level === "L2" && !log.authorized && log.result === "pending") ?? [];
+  /** 待确认/待授权动作：后端 L1（执行前确认）与 L2（须授权）统一走 authorize 入口执行，
+   * 两者都需用户显式点击才会真实落库，故一并纳入待处理清单。 */
+  const pendingActionLogs =
+    detail?.logs.filter(
+      (log) => (log.level === "L1" || log.level === "L2") && !log.authorized && log.result === "pending",
+    ) ?? [];
 
   return (
     <div className="space-y-6">
@@ -249,9 +254,9 @@ export default function RunsPanel() {
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-semibold text-content">
               执行详情 #{detail.run.id}
-              {pendingL2Logs.length > 0 && (
+              {pendingActionLogs.length > 0 && (
                 <span className="ml-2 rounded-full bg-warning/15 px-2 py-0.5 text-xs text-warning">
-                  {pendingL2Logs.length} 项待授权
+                  {pendingActionLogs.length} 项待确认
                 </span>
               )}
             </h2>
@@ -279,11 +284,12 @@ export default function RunsPanel() {
 
           {detail.logs.length === 0 ? (
             <p className="text-sm text-muted">
-              暂无操作日志：run 状态为 running 时点击「执行编排」触发 B 侧 AI 编排
+              暂无操作日志：发起执行后，编排生成的操作将在此逐条展示并等待确认/授权
             </p>
           ) : (
             detail.logs.map((log) => {
-              const isAuthTarget = log.level === "L2" && !log.authorized && log.result === "pending";
+              const isAuthTarget =
+                (log.level === "L1" || log.level === "L2") && !log.authorized && log.result === "pending";
               const facts = parsePayloadFacts(log);
               return (
                 <div key={log.id} className="rounded-lg border border-secondary/10 p-3">
@@ -319,7 +325,9 @@ export default function RunsPanel() {
                       {confirmingLogId === log.id ? (
                         <>
                           <span className="text-xs text-warning">
-                            确认授权？该操作将真实执行并写入任务/事实
+                            {log.level === "L1"
+                              ? "确认执行？该操作将真实写入任务/事实"
+                              : "确认授权？该操作将真实执行并写入任务/事实"}
                           </span>
                           <button
                             type="button"
@@ -349,7 +357,7 @@ export default function RunsPanel() {
                             disabled={busy}
                             className="rounded-lg bg-success px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"
                           >
-                            授权执行（L2）
+                            {log.level === "L1" ? "确认执行（L1）" : "授权执行（L2）"}
                           </button>
                           <button
                             type="button"
