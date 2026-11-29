@@ -17,6 +17,7 @@ import {
   Info,
   LayoutDashboard,
   ListTodo,
+  MessageSquareText,
   Network,
   Radar,
   Sparkles,
@@ -27,6 +28,7 @@ import type { NavItem } from "@/lib/constants";
 /** 导航项图标（顺序与 NAV_ITEMS 一一对应） */
 export const NAV_ICON_MAP: Record<string, LucideIcon> = {
   "/": LayoutDashboard,
+  "/ask": MessageSquareText,
   "/world-model": Network,
   "/intelligence-center": Radar,
   "/decision-lab": FlaskConical,

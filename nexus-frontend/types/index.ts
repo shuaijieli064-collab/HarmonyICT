@@ -375,6 +375,30 @@ export interface RiskTrendPoint {
   lowCount: number;
 }
 
+/* ===== Ask NEXUS 资料问答（最终版冲刺 P0-1，契约 docs/final-version-sprint.md 第 1 节，BIGINT 一律 string） ===== */
+
+/** 引用类型：契约示例为 fact；source 指向原文片段（OBS 分片），event 为事件召回预留，未知值原样展示 */
+export type AskCitationType = "fact" | "source" | "event";
+
+/** 回答引用（契约冻结字段：type/id/snippet/sourceId/sourceName） */
+export interface AskCitation {
+  type: AskCitationType | string;
+  id: string;
+  snippet: string;
+  sourceId?: string | null;
+  sourceName?: string | null;
+}
+
+/** POST /api/v1/ask 响应 data（契约冻结：answer/confidence/citations/retrievedAt）。
+ * degraded 为契约尚未冻结的可选扩展：MaaS 异常/超时后端走模板回答时回传 true，前端据此展示降级态；缺失视为正常生成。 */
+export interface AskResponse {
+  answer: string;
+  confidence: number;
+  citations: AskCitation[];
+  retrievedAt: string;
+  degraded?: boolean;
+}
+
 /* ===== 体量扩充第二波：图谱 / 周报 / 导出 ===== */
 
 /** 世界模型图谱节点（GET /api/v1/world/graph；kind ∈ entity|fact|event|risk） */
