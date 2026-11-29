@@ -24,7 +24,8 @@ sudo vi /etc/nexus/nexus.env      # 见下方变量清单，chmod 600
 sudo chmod 600 /etc/nexus/nexus.env
 
 # 3) 构建产物（本地或 CodeArts）
-#    后端：mvn -q clean package -pl nexus-backend -am
+#    后端：nexus-backend 是独立 Maven 项目（无聚合父 pom），须在其目录内构建
+#         cd nexus-backend && mvn -q clean package -DskipTests
 #    前端：cd nexus-frontend && NEXT_PUBLIC_API_BASE_URL=http://<EIP>:8080 npm ci && npm run build
 
 # 4) 安装 unit（不启用 nginx），上传产物，启动
