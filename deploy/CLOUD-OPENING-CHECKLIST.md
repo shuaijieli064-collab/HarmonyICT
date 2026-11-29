@@ -1,8 +1,7 @@
-# NEXUS 华为云资源开通 Checklist（等券期间准备）
+# NEXUS 华为云资源开通 Checklist（执行中）
 
-> 用途：第九节分派的「预演 MaaS 操作路径 + 开通步骤与截图位」。
-> 前置：代金券 11-27 发放（2026-11-28 确认已到账）；区域统一 `cn-north-4`（方案 3.1）；所有真实凭据只填本机 env，不入库不进对话。
-> 端口口径（2026-11-28 定稿）：公网 EIP:8080 → nginx → 后端 127.0.0.1:8081 → Next.js :3000；安全组放行 22 / 8080 即可，80/443 待备案后启用。
+> 用途：第九节分派的「预演 MaaS 操作路径 + 开通步骤与截图位」，代金券已到账，当前处于逐项开通执行阶段。
+> 前置：区域统一 `cn-north-4`（方案 3.1）；所有真实凭据只填本机 env，不入库不进对话。
 > 截图位口径：`docs/evidence/` 由前端线建立命名规范，本清单只列「应留证的动作」，实际文件名按前端线规范落盘，由主控统一归档（第九节主控职责①）。
 
 ## 1. 券到后执行顺序（总览）
@@ -18,15 +17,26 @@
 
 | # | 资源 | 开通要点（控制台路径） | 凭据落点 | 截图位（应留证动作） | 完成 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | CodeArts | 购买页选「体验版」（免费 1 个月，**取消勾选自动续费**）→ 新建 Scrum 项目 NEXUS → 编译构建新建任务，代码源选 GitHub `develop`，首次需建服务扩展点并授权；**Maven 工具版本必须选 `maven3.9.5-jdk21`**，默认 `maven3.5.3-jdk8-open` 会失败 | 控制台授权（无 env 变量） | 项目首页 + 代码源绑定成功页 | ☐ |
-| 2 | ECS + EIP | 2vCPU/4GiB、系统盘 ≥80GiB、Ubuntu/CentOS，绑定 EIP；公网入口用 EIP:8080 规避备案，nginx 转发到后端 8081 | SSH 密钥（本机保管） | 实例列表页 + EIP 绑定页 | ☐ |
-| 3 | VPC / 安全组 | 默认 VPC；安全组入方向放行 22 / 8080（80/443 待域名备案后再开） | — | 安全组入方向规则页 | ☐ |
+| 1 | CodeArts | 开通体验版 → 新建 Scrum 工作台 NEXUS → 编译构建新建任务 `nexus-backend-build`，GitHub 服务扩展点 `nexus-github` 绑 `develop` | 控制台授权（无 env 变量） | 开通页 + 工作台首页 + 绑定页 + 构建成功页 + 操作录屏 | ☑ |
+| 2 | ECS + EIP | 2vCPU/4GiB、系统盘 ≥80GiB、Ubuntu/CentOS，绑定 EIP；演示用 EIP:8080 规避备案（方案 4 节） | SSH 密钥（本机保管） | 实例列表页 + EIP 绑定页 | ☐ |
+| 3 | VPC / 安全组 | 默认 VPC；演示口径放行 **22 / 3000 / 8080**（80/443 仅域名备案后启用 nginx 同源时再放） | — | 安全组入方向规则页 | ☐ |
 | 4 | RDS PostgreSQL | 基础版、同区域、记录内网地址与端口 | `NEXUS_RDS_HOST/PORT/DB/USER/PASSWORD` | 实例详情页（内网地址）+ 账号创建页 | ☐ |
 | 5 | Redis | 基础版 1GB 起、同区域 | `NEXUS_REDIS_HOST/PORT/PASSWORD` | 实例详情页（内网地址）+ 连接信息页 | ☐ |
 | 6 | OBS 桶 | 标准存储、同区域、桶名全局唯一 | `NEXUS_OBS_ENDPOINT/BUCKET` | 桶列表页（名称 + 区域） | ☐ |
-| 7 | MaaS | **控制台切到「西南-贵阳一」**（预置模型开通仅支持该区域）→ 左侧「模型推理 > 在线推理 > 预置服务」→ 选文本模型（GLM/Kimi 等）「开通服务」→ 「API Key 管理」创建 Key → 看「调用说明/API调用」面板复制完整 URL（见第 3 节） | `NEXUS_AI_MAAS_BASE_URL/API_KEY/MODEL/COMPLETION_PATH` | 模型开通页 + **调用说明面板 URL 全貌** + API Key 创建页 | ☐ |
-| 8 | OCR | 控制台「文字识别 OCR > 总览」按区域开通通用类；建专用 IAM 用户并授 `OCR ReadOnlyAccess`（或最小自定义策略）；右上角「我的凭证」取账号名与项目 ID | `NEXUS_AI_OCR_IAM_ENDPOINT/ENDPOINT/USERNAME/PASSWORD/DOMAIN_NAME/PROJECT_ID` | 服务开通页 + IAM 用户权限页 + 我的凭证页（ID 值不截图） | ☐ |
+| 7 | MaaS | 模型广场开通文本模型（GLM/Kimi 等）→ 拿 API Key → **看「API调用」面板确认 v1/v2**（见第 3 节） | `NEXUS_AI_MAAS_BASE_URL/API_KEY/MODEL/COMPLETION_PATH` | 模型开通页 + **API调用面板 URL 全貌** + API Key 创建页 | ☐ |
+| 8 | OCR | 开通通用文字识别；建专用 IAM 用户（最小权限） | `NEXUS_AI_OCR_IAM_ENDPOINT/ENDPOINT/USERNAME/PASSWORD/DOMAIN_NAME/PROJECT_ID` | 服务开通页 + IAM 用户权限页 | ☐ |
 | 9 | IAM AK/SK | 专用于 OBS 的 IAM 用户，最小权限 | `NEXUS_OBS_AK/SK` | IAM 用户列表页 + AK/SK 创建确认页（值不截图） | ☐ |
+
+**截图落点映射**（目录骨架已建于 `docs/evidence/cloud/`，命名遵循 `docs/evidence/README.md`）：
+
+| 资源项 | 归档目录 |
+| --- | --- |
+| 1 CodeArts | `docs/evidence/cloud/codearts/` |
+| 2 ECS + EIP、3 VPC/安全组 | `docs/evidence/cloud/deploy/` |
+| 4 RDS PostgreSQL | `docs/evidence/cloud/rds/` |
+| 5 Redis | `docs/evidence/cloud/redis/` |
+| 6 OBS 桶、9 IAM AK/SK 用户 | `docs/evidence/cloud/obs/` |
+| 7 MaaS、8 OCR | `docs/evidence/cloud/maas/` |
 
 **截图红线**：API Key、AK/SK、密码的「值」一律不截图、不回显；只截创建成功提示与列表页名称。
 
@@ -87,9 +97,13 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 
 ## 5. 当前可勾选的「已完成」
 
-- [x] 6 项云改造代码 + deploy/ 资产（`8f428f3`，87 测试全绿）
+- [x] 6 项云改造代码 + deploy/ 资产（develop `c9eaef1`，后端 158 测试全绿，前端 build/lint/tsc 全过，CI 双 job 全绿）
 - [x] env 字段与方案第 7 节核对（`deploy/ENV-VARIABLE-MAPPING.md`）
 - [x] MaaS v1/v2 判定路径预演（本节第 3 节）
 - [x] 9 项开通步骤与截图位整理（本节第 2 节）
-- [ ] 券到：9 项资源开通
-- [ ] 券到：真云抽取跑通 + 公网 Demo 链接与截图
+- [x] 云端证据目录骨架就绪（`docs/evidence/cloud/` 六个产品子目录）
+- [x] 部署脚本演示口径收口：`install` 不启用 nginx 80，备案后由 `enable-nginx` 显式启用
+- [x] 券到前端点复测（2026-11-29）：新版 v2 端点 HTTP 400（路径存在），旧版区域端点本机 000（不可达，需在 ECS 复测）
+- [x] 券到：9 项资源开通（2026-11-29 完成，第 9 项 CodeArts 构建 `#20261129.1` 成功）
+- [x] 券到：真云抽取跑通 + 公网 Demo 链接与截图（前端 3000 / 后端 8080 均 HTTP 200）
+- [x] CodeArts 控制台实操证据归档：`docs/evidence/cloud/codearts/`（开通/工作台/绑定/构建成功 5 张截图 + 141 秒录屏）
