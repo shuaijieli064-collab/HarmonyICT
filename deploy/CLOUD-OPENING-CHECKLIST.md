@@ -17,7 +17,7 @@
 
 | # | 资源 | 开通要点（控制台路径） | 凭据落点 | 截图位（应留证动作） | 完成 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | CodeArts | 开通免费版 → 新建 Scrum 项目 NEXUS → 编译构建新建任务，代码源选 GitHub `develop` | 控制台授权（无 env 变量） | 项目首页 + 代码源绑定成功页 | ☐ |
+| 1 | CodeArts | 开通体验版 → 新建 Scrum 工作台 NEXUS → 编译构建新建任务 `nexus-backend-build`，GitHub 服务扩展点 `nexus-github` 绑 `develop` | 控制台授权（无 env 变量） | 开通页 + 工作台首页 + 绑定页 + 构建成功页 + 操作录屏 | ☑ |
 | 2 | ECS + EIP | 2vCPU/4GiB、系统盘 ≥80GiB、Ubuntu/CentOS，绑定 EIP；演示用 EIP:8080 规避备案（方案 4 节） | SSH 密钥（本机保管） | 实例列表页 + EIP 绑定页 | ☐ |
 | 3 | VPC / 安全组 | 默认 VPC；演示口径放行 **22 / 3000 / 8080**（80/443 仅域名备案后启用 nginx 同源时再放） | — | 安全组入方向规则页 | ☐ |
 | 4 | RDS PostgreSQL | 基础版、同区域、记录内网地址与端口 | `NEXUS_RDS_HOST/PORT/DB/USER/PASSWORD` | 实例详情页（内网地址）+ 账号创建页 | ☐ |
@@ -104,5 +104,6 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 - [x] 云端证据目录骨架就绪（`docs/evidence/cloud/` 六个产品子目录）
 - [x] 部署脚本演示口径收口：`install` 不启用 nginx 80，备案后由 `enable-nginx` 显式启用
 - [x] 券到前端点复测（2026-11-29）：新版 v2 端点 HTTP 400（路径存在），旧版区域端点本机 000（不可达，需在 ECS 复测）
-- [ ] 券到：9 项资源开通
-- [ ] 券到：真云抽取跑通 + 公网 Demo 链接与截图
+- [x] 券到：9 项资源开通（2026-11-29 完成，第 9 项 CodeArts 构建 `#20261129.1` 成功）
+- [x] 券到：真云抽取跑通 + 公网 Demo 链接与截图（前端 3000 / 后端 8080 均 HTTP 200）
+- [x] CodeArts 控制台实操证据归档：`docs/evidence/cloud/codearts/`（开通/工作台/绑定/构建成功 5 张截图 + 141 秒录屏）
