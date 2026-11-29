@@ -13,8 +13,8 @@
 #   - 凭据文件 /etc/nexus/nexus.env（权限 600）由运维在 ECS 上手填，脚本只引用不读取内容
 #     模板见 deploy/nexus.env.template（只含占位符，禁止填真实值入仓）
 #   - 本脚本不含任何密钥，执行时不回显环境变量值
-#   - 端口口径：nginx 公网 8080，后端内部 8081（NEXUS_BACKEND_PORT）
-#   - 对应方案：docs/cloud-deployment-plan.md 第 6 节
+#   - 端口口径（develop 收口）：EIP:8080 直连后端、EIP:3000 直连前端，后端默认监听 8080（NEXUS_BACKEND_PORT）
+#   - 对应方案：docs/cloud-deployment-plan.md 第 6 节（端口口径见 3.4）
 # ============================================================
 set -euo pipefail
 
@@ -22,7 +22,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR=/opt/nexus
 FRONT_DIR="$APP_DIR/nexus-frontend"
 JAR_NAME=nexus-backend.jar
-HEALTH_URL=http://127.0.0.1:8081/actuator/health
+# 与 application-prod.yml 默认端口一致；ECS 上改了 NEXUS_BACKEND_PORT 时以同名变量覆盖本检查
+HEALTH_URL="http://127.0.0.1:${NEXUS_BACKEND_PORT:-8080}/actuator/health"
 
 log() { printf '[nexus] %s\n' "$*"; }
 die() { printf '[nexus][错误] %s\n' "$*" >&2; exit 1; }
@@ -96,14 +97,14 @@ health_check() {
 case "${1:-}" in
   install)      install_unit ;;
   enable-nginx) enable_nginx ;;
-  upload)   upload_artifacts "${2:-}" "${3:-}" ;;
-  start)    systemctl start nexus-backend nexus-frontend && log "已启动" ;;
-  stop)     systemctl stop nexus-frontend nexus-backend && log "已停止" ;;
-  restart)  systemctl restart nexus-backend nexus-frontend && log "已重启" ;;
-  status)   systemctl status nexus-backend nexus-frontend --no-pager ;;
-  health)   health_check ;;
+  upload)       upload_artifacts "${2:-}" "${3:-}" ;;
+  start)        systemctl start nexus-backend nexus-frontend && log "已启动" ;;
+  stop)         systemctl stop nexus-frontend nexus-backend && log "已停止" ;;
+  restart)      systemctl restart nexus-backend nexus-frontend && log "已重启" ;;
+  status)       systemctl status nexus-backend nexus-frontend --no-pager ;;
+  health)       health_check ;;
   -h|--help|"")
-    sed -n '1,16p' "$0"
+    sed -n '1,18p' "$0"
     ;;
   *) die "未知参数：$1" ;;
 esac

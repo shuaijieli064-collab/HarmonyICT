@@ -57,5 +57,5 @@
 ## 4. 券到后填值顺序（避免漏项）
 
 1. 本地验收：复制 `real-call.env.template` → `real-call.env`，填 14~23 项 + `NEXUS_AI_DEMO_SOURCE_ID`（第 26 项温度可选），运行 `verify-real-call.sh`。
-2. 生产部署：以 `deploy/nexus.env.template` 为底稿写入 ECS `/etc/nexus/nexus.env`（权限 600）填 1~24 项 + `NEXUS_BACKEND_PORT`（默认 8081）；`NEXT_PUBLIC_API_BASE_URL=http://YOUR_EIP:8080` 在 `next build` 时注入。
+2. 生产部署：以 `deploy/nexus.env.template` 为底稿写入 ECS `/etc/nexus/nexus.env`（权限 600）填 1~24 项 + `NEXUS_BACKEND_PORT`（默认 8080，EIP 直连口径）；`NEXUS_CORS_ORIGINS` 填前端入口 `http://YOUR_EIP:3000`；`NEXT_PUBLIC_API_BASE_URL=http://YOUR_EIP:8080` 在 `next build` 时注入。
 3. 终检：`git grep` 确认无任何真实值入库；`deploy/nexus-deploy.sh health` 全绿。
