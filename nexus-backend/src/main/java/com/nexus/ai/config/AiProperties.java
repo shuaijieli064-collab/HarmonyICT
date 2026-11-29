@@ -20,8 +20,66 @@ public class AiProperties {
 
     private Extraction extraction = new Extraction();
 
+    private Ask ask = new Ask();
+
     public enum Mode {
         REAL, MOCK
+    }
+
+    /**
+     * Ask NEXUS 问答引擎配置（最终版冲刺 P0-1）。
+     * rerankEnabled 关闭后只走词面相关性排序（演示现场网络不稳时可实时关闭，省一次 MaaS 调用）。
+     */
+    public static class Ask {
+        private boolean rerankEnabled = true;
+        /** 回答最多携带的引用数 */
+        private int topK = 5;
+        /** 候选数低于该值不做 MaaS 重排（词面排序已足够，省一次调用） */
+        private int rerankMinCandidates = 6;
+        /** 送去 MaaS 重排的候选上限 */
+        private int rerankCandidateLimit = 12;
+        /** 问答生成温度：低温度保证忠实于证据 */
+        private double answerTemperature = 0.2;
+
+        public boolean isRerankEnabled() {
+            return rerankEnabled;
+        }
+
+        public void setRerankEnabled(boolean rerankEnabled) {
+            this.rerankEnabled = rerankEnabled;
+        }
+
+        public int getTopK() {
+            return topK;
+        }
+
+        public void setTopK(int topK) {
+            this.topK = topK;
+        }
+
+        public int getRerankMinCandidates() {
+            return rerankMinCandidates;
+        }
+
+        public void setRerankMinCandidates(int rerankMinCandidates) {
+            this.rerankMinCandidates = rerankMinCandidates;
+        }
+
+        public int getRerankCandidateLimit() {
+            return rerankCandidateLimit;
+        }
+
+        public void setRerankCandidateLimit(int rerankCandidateLimit) {
+            this.rerankCandidateLimit = rerankCandidateLimit;
+        }
+
+        public double getAnswerTemperature() {
+            return answerTemperature;
+        }
+
+        public void setAnswerTemperature(double answerTemperature) {
+            this.answerTemperature = answerTemperature;
+        }
     }
 
     public static class Maas {
@@ -218,5 +276,13 @@ public class AiProperties {
 
     public void setExtraction(Extraction extraction) {
         this.extraction = extraction;
+    }
+
+    public Ask getAsk() {
+        return ask;
+    }
+
+    public void setAsk(Ask ask) {
+        this.ask = ask;
     }
 }

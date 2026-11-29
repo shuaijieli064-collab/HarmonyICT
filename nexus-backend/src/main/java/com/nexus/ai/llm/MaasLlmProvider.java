@@ -35,6 +35,9 @@ public class MaasLlmProvider implements LlmProvider {
 
     private static final Logger log = LoggerFactory.getLogger(MaasLlmProvider.class);
     private static final String SYSTEM_PROMPT = "你是 NEXUS 的结构化信息抽取引擎，严格按要求只输出 JSON。";
+    /** 自然语言模板：系统提示与 response_format 都按自由文本处理（Ask NEXUS 问答，最终版冲刺 B-1） */
+    private static final java.util.Set<String> TEXT_TEMPLATES = java.util.Set.of("ask-answer");
+    private static final String TEXT_SYSTEM_PROMPT = "你是 NEXUS 的资料问答助手，严格基于给定证据回答，只输出回答正文。";
 
     private final AiProperties properties;
     private final ObjectMapper objectMapper;
@@ -71,10 +74,11 @@ public class MaasLlmProvider implements LlmProvider {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("model", maas.getModel());
         payload.put("temperature", temperature);
+        boolean textMode = TEXT_TEMPLATES.contains(request.templateId());
         payload.put("messages", List.of(
-                Map.of("role", "system", "content", SYSTEM_PROMPT),
+                Map.of("role", "system", "content", textMode ? TEXT_SYSTEM_PROMPT : SYSTEM_PROMPT),
                 Map.of("role", "user", "content", content)));
-        if (maas.isJsonResponseFormat()) {
+        if (maas.isJsonResponseFormat() && !textMode) {
             payload.put("response_format", Map.of("type", "json_object"));
         }
 
