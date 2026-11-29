@@ -1,0 +1,18 @@
+{
+  "Rules": [
+    {
+      "ID": "nexus-tier-warm-30d",
+      "Prefix": "",
+      "Status": "Enabled",
+      "Transitions": [
+        { "Days": 30, "StorageClass": "WARM" }
+      ]
+    },
+    {
+      "ID": "nexus-abort-multipart-3d",
+      "Prefix": "",
+      "Status": "Enabled",
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 3 }
+    }
+  ]
+}

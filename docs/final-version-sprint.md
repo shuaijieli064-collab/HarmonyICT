@@ -18,7 +18,7 @@
 - 系统是"被动展示型"，缺少**对话能力**——评委问一句"我的保修什么时候到期"，系统答不上来
 - 只"发现风险"，不"主动汇报"、不"量化决策收益"
 - 规则写死在代码里（`RiskRuleEngine.java` 已有 TODO），Agent 授权缺幂等/撤销/可视化审计
-- `ObsStorageProvider.java` 的预签名 URL/生命周期仍是 TODO
+- `ObsStorageProvider.java` 的预签名 URL/生命周期仍是 TODO（2026-11-29 已由 v2/cloud W-1 提前消化：`presignDownload` + `GET /sources/{id}/download-url` + `deploy/OBS-LIFECYCLE.md`，待桶开通后下发）
 
 **最终版北极星**
 让评委在 5 分钟内看到三件事：**能对话、能主动、能算账**。
@@ -58,6 +58,7 @@ resp: {
 - 如需持久化原文分片，新增 `source_chunks(source_id, chunk_index, content, user_id)`，上传抽取时写入
 - Prompt 强制："只使用给定证据；每条结论标注 `[sourceId|factId]`；证据不足回答'资料中没有找到'"
 - MaaS 不可用时降级为模板回答 + 证据列表，保证演示不白屏
+- 引用点开原文：`type=fact` 跳事实详情；`type=source` 调 `GET /api/v1/sources/{sourceId}/download-url`（契约见 `api-specification.md` 4.5），云上返回 OBS 预签名直链（原 D10 收口项提前到 v2/cloud 消化）
 
 **DoD**
 - 10 个预设问题（保修、订阅、预算、截止日、证书、任务等）全部能答且引用可点开原文

@@ -10,6 +10,7 @@
 | `docs/cloud-deployment-plan.md` 第 7 节 | **全集清单**：本地验收 + 生产部署所有变量 | 否，只有变量名 |
 | `nexus-ai/real-call.env.template` | **本地验收子集**：只跑 MaaS/OCR 真调用，不含 ECS/RDS/JWT | 模板占位符，真值只在本地 `real-call.env`（已 gitignore） |
 | `application-prod.yml` | **生产部署全集**：ECS `/etc/nexus/nexus.env` 注入 | 占位符 `${VAR:}`，无明文 |
+| `deploy/nexus.env.template` | ECS env 填写底稿：按本表展开为可直接复制的模板 | 只有占位符，复制到 `/etc/nexus/nexus.env` 后才填真实值 |
 | 前端构建期 | `NEXT_PUBLIC_API_BASE_URL` 注入 `next build` | 否 |
 
 **核对原则**：验收模板只需覆盖「真调用验收」所需变量；RDS/Redis/OBS/JWT/CORS 属部署环境，不应混进验收模板。
@@ -56,5 +57,5 @@
 ## 4. 券到后填值顺序（避免漏项）
 
 1. 本地验收：复制 `real-call.env.template` → `real-call.env`，填 14~23 项 + `NEXUS_AI_DEMO_SOURCE_ID`（第 26 项温度可选），运行 `verify-real-call.sh`。
-2. 生产部署：ECS `/etc/nexus/nexus.env`（权限 600）填 1~24 项；`NEXT_PUBLIC_API_BASE_URL` 在 `next build` 时注入。
+2. 生产部署：以 `deploy/nexus.env.template` 为底稿写入 ECS `/etc/nexus/nexus.env`（权限 600）填 1~24 项 + `NEXUS_BACKEND_PORT`（默认 8080，EIP 直连口径）；`NEXUS_CORS_ORIGINS` 填前端入口 `http://YOUR_EIP:3000`；`NEXT_PUBLIC_API_BASE_URL=http://YOUR_EIP:8080` 在 `next build` 时注入。
 3. 终检：`git grep` 确认无任何真实值入库；`deploy/nexus-deploy.sh health` 全绿。

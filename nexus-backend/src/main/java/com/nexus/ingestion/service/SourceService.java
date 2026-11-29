@@ -1,6 +1,7 @@
 package com.nexus.ingestion.service;
 
 import com.nexus.common.result.PageResult;
+import com.nexus.world.dto.SourceDownloadUrlResponse;
 import com.nexus.world.dto.SourceResponse;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -21,4 +22,10 @@ public interface SourceService {
 
     /** 按存储键读取文件内容（下载前校验归属，防跨用户读文件） */
     byte[] loadFile(Long userId, Long sourceId);
+
+    /**
+     * 来源原文下载直链（契约 4.5）：存储实现支持预签名则返回短时效直链，
+     * 否则回退到需认证的 content 流式下载路径；归属校验与 get 同口径。
+     */
+    SourceDownloadUrlResponse getDownloadUrl(Long userId, Long sourceId);
 }
