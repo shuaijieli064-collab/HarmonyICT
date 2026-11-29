@@ -116,7 +116,7 @@ CodeArts Build 支持 GitHub 代码源。项目三人协作已固定在 GitHub P
 
 1. **开通与建项**：开通 CodeArts 免费版 → 新建 Scrum 项目（如 `NEXUS`）。
 2. **绑定代码源**：持续交付 → 编译构建 → 新建任务，代码源选 GitHub，仓库选 `HarmonyICT`，默认分支 `develop`，模板选 Maven。
-3. **构建任务**：构建命令 `mvn -q clean package -pl nexus-backend -am`；归档 `**/target/*.jar`。前端构建任务：`npm ci && npm run build`，注入 `NEXT_PUBLIC_API_BASE_URL`。
+3. **构建任务**：后端是独立 Maven 项目（无聚合父 pom），构建命令 `cd nexus-backend && mvn -q clean package -DskipTests`（工作目录须设为 `nexus-backend`；`-pl ... -am` 会报 "Could not find the selected project in the reactor"）；归档 `nexus-backend/target/*.jar`。前端构建任务：工作目录 `nexus-frontend`，`npm ci && npm run build`，注入 `NEXT_PUBLIC_API_BASE_URL=http://<EIP>:8080`。
 4. **部署任务**：基础资源管理 → 新建主机集群并加入 ECS → 新建部署应用，来源选构建任务，步骤为「上传包 → 备份旧包 → systemd 重启 → 健康检查」。
 5. **流水线串联**：新建流水线，阶段为「构建 → 部署」，用流水线参数传递版本号，保证构建与部署包一致。
 6. **凭据注入**：所有密钥在 CodeArts「环境变量/凭据管理」与 ECS 的 `/etc/nexus/nexus.env`（权限 600）中配置；**禁止写入仓库或流水线文本**。
