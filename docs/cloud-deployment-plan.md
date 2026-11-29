@@ -73,13 +73,22 @@ CodeArts Build 支持 GitHub 代码源。项目三人协作已固定在 GitHub P
 
 前端 `NEXT_PUBLIC_API_BASE_URL` 在构建期注入 EIP 地址；nginx 同源反代为可选优化，不改变现有 `http.ts`。
 
+**演示端口口径（2026-11-29 明确，避免部署踩坑）**：用户 11-23 已拍板方案 ①「EIP:8080 直连，规避备案」。该口径下**不启用 nginx 80 站点**（`deploy/nginx-nexus.conf` 监听 80，国内未备案 EIP 的 80 不可用，属于有域名备案后的可选优化），而是：
+
+- 安全组放行 **8080（后端）与 3000（前端）**；
+- 前端构建期 `NEXT_PUBLIC_API_BASE_URL=http://<EIP>:8080`（与 `deploy/README.md` 一致）；
+- `NEXUS_CORS_ORIGINS=http://<EIP>:3000`（浏览器从 3000 访问 8080 属跨域，必须放行）；
+- 健康验证用 `curl http://<EIP>:8080/actuator/health`，公网 Demo 入口是 `http://<EIP>:3000`。
+
+若后续域名备案完成要走 80/443 同源（nginx 反代），届时把 `NEXT_PUBLIC_API_BASE_URL` 改为域名根路径、`NEXUS_CORS_ORIGINS` 改为域名，并启用 `nginx-nexus.conf`——属阶段 5 可选优化，不影响首次交付。
+
 ## 4. 云资源开通清单（当前仅有账号）
 
 | # | 资源 | 建议规格 | 用途 | 凭据落点 |
 | --- | --- | --- | --- | --- |
 | 1 | CodeArts | 免费版 | 构建 + 部署流水线 | 控制台授权 |
 | 2 | ECS | 2vCPU/4GiB，系统盘 ≥80GiB，Ubuntu/CentOS，绑 EIP | 前后端运行载体 | SSH 密钥 |
-| 3 | VPC / 安全组 | 默认 VPC + 安全组放行 22/80/443/8080 | 网络与访问控制 | — |
+| 3 | VPC / 安全组 | 默认 VPC + 安全组放行 22/3000/8080（80/443 仅备案后 nginx 同源可选） | 网络与访问控制 | — |
 | 4 | RDS PostgreSQL | 基础版，与主账号同区域 | 生产库 | `NEXUS_RDS_*` |
 | 5 | Redis | 基础版 1GB 起，同区域 | 退出黑名单 | `NEXUS_REDIS_*` |
 | 6 | OBS 桶 | 标准存储，同区域，桶名全局唯一 | 上传文件 | `NEXUS_OBS_BUCKET/AK/SK` |
