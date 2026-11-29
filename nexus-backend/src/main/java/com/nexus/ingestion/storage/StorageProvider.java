@@ -1,5 +1,7 @@
 package com.nexus.ingestion.storage;
 
+import java.util.Optional;
+
 /**
  * 对象存储抽象接口。
  * 为什么抽接口：本地开发无 OBS 凭证也要跑通上传闭环，生产切华为云 OBS，
@@ -25,4 +27,16 @@ public interface StorageProvider {
 
     /** 存储键是否属于该用户（下载前校验，防止跨用户读文件） */
     boolean owns(Long userId, String storageKey);
+
+    /**
+     * 生成短时效下载直链（可选能力，W-1 / api-specification 4.5）。
+     * 为什么是 default + Optional：本地磁盘实现没有"签名"概念，不该被迫抛异常或返回假 URL；
+     * 调用方拿不到直链时回退 load() 流式下载，接口既有实现零改动。
+     * 实现必须先做归属校验：存储键不属于该用户一律拒绝（红线 4）。
+     *
+     * @return 直链；实现不支持时返回 {@link Optional#empty()}
+     */
+    default Optional<PresignedDownload> presignDownload(Long userId, String storageKey) {
+        return Optional.empty();
+    }
 }
