@@ -1,7 +1,7 @@
 # AI 引擎验收记录（成员 B）
 
-> 日期：2026-11-23　|　分支：`feature/ai-b`　|　状态：**real 实调待凭据，其余已完成**
-> 本文件是答辩证据索引：每条结论都附可复现命令与结果，真实调用日志待补第 4 节。
+> 日期：2026-11-23（第 1–8 节）/ 2026-11-29（第 9 节 Ask NEXUS）　|　分支：`feature/ai-b`　|　状态：**real 实调待凭据，mock 基线全部完成**
+> 本文件是答辩证据索引：每条结论都附可复现命令与结果，真实调用日志待补第 4 节与第 9.5 节。
 
 ---
 
@@ -14,6 +14,7 @@
 | 3 | 4 类风险覆盖度确认 | ✅ 规则层 4/4 通过；2 项链路缺口已定位 | 第 5 节 |
 | 4 | 演示资料补充（PDF/图片/TXT） | ✅ 三份已生成 | 第 6 节 |
 | 5 | events 字段消费方案 | ✅ 契约文档已产出，待 A review | `EVENTS-INGESTION-CONTRACT.md` |
+| 6 | Ask NEXUS 资料问答（Prompt / 重排 / 10 预设问题） | ✅ mock 基线 10/10 命中；real 待凭据 | 第 9 节 |
 
 ---
 
@@ -196,3 +197,82 @@ PDF 为 ASCII 内容，供 real 模式 PDF 转图 + OCR 验证。
 2. ⏳ A review：`budget_limit` 谓词（v0.2 Schema）与 events/tasks 契约；
 3. ⏳ A 接入 events 入库后，补"上传 `schedule-plan.png` → `SCHEDULE_CONFLICT_*`"端到端验收；
 4. ⏳ Schema 顶层字段/命名风格二选一修订（第 3.3 节建议 1）。
+5. ⏳ 凭据到位 → 执行第 9.5 节 Ask NEXUS real 回归，回填 Prompt 真实输出样本。
+
+---
+
+## 9. 任务 6：Ask NEXUS 资料问答验收（2026-11-29，最终版冲刺 P0-1）
+
+### 9.1 交付物与边界
+
+| 工单 | 落点 | 说明 |
+| --- | --- | --- |
+| B-1 问答 Prompt | `nexus-backend/src/main/resources/ai/prompts/ask-answer.md`（templateId=`ask-answer`） | 只用给定证据；每条结论标 `[sourceId|factId]`（事件 `evt_id`、分片 `chk_id`）；证据不足答「资料中没有找到」；含 Prompt 注入防护 |
+| B-2 检索重排 | `com.nexus.ai.ask.EvidenceReranker` + `ai/prompts/ask-rerank.md` | A-4 的 `EvidenceRetriever` 只按 user_id 召回，重排在这里：词面打分恒可用（主题词 1.8 / 时间词 0.8 展开、问日期/问金额意图、实体点名、相对截断 65%）；候选 ≥6 且 MaaS 可用时调模型语义重排，失败回退词面顺序 |
+| 引用解析 | `com.nexus.ai.ask.AnswerCitationResolver` | 模型输出里的证据编号改写为 `[n]`（对应 `citations[n-1]`）；只认证据清单内编号；无有效引用 → 丢弃模型输出改走模板 |
+| mock / 降级 | `AskTemplateRenderer` + `MockLlmProvider` | 同一份证据渲染：Prompt 证据块 / mock 回答 / 降级模板（A-5）三处共用 |
+| 真实调用适配 | `MaasLlmProvider` | `ask-answer` 走自由文本系统提示、不加 `response_format=json_object`（其余模板行为不变） |
+
+### 9.2 mock 基线：10 个预设问题（可复现）
+
+```bash
+cd nexus-backend
+mvn -q -o test -Dtest='AskPresetQuestionsIntegrationTest,AskIsolationIntegrationTest,AskControllerContractTest,AskServiceImplTest,EvidenceRerankerTest,AnswerCitationResolverTest,QueryKeywordsTest'
+```
+
+数据集经公开 API 播种（`POST /api/v1/entities` / `facts` / `events`），覆盖保修 / 订阅 / 预算 / 截止日 / 证书 / 任务 / 项目 / 课程。结果（2026-11-29 本机，mock 模式，回答为证据确定性生成）：
+
+| # | 问题 | 首条引用 snippet | 引用数 |
+| --- | --- | --- | --- |
+| 1 | 我的笔记本保修什么时候到期？ | `warranty_until=2026-12-20` | 2 |
+| 2 | ThinkPad X1 是多少钱买的？ | `price=8999.00 CNY` | 1 |
+| 3 | Netflix 每月的订阅费是多少？ | `subscription_price=68 CNY` | 3 |
+| 4 | 我有哪些订阅快到期了？ | `subscription_end_at=2026-12-15` | 2 |
+| 5 | 我的月度预算是多少？ | `budget_limit=3000 CNY` | 1 |
+| 6 | 考研目标什么时候截止？ | `goal_deadline=2026-12-21` | 2 |
+| 7 | 我的证书什么时候过期？ | `certificate_valid_until=2026-12-10` | 1 |
+| 8 | 提交周报的截止时间是什么时候？ | `task_due_at=2026-11-30T10:00:00Z` | 2 |
+| 9 | 毕业设计项目的 deadline 是哪天？ | `project_deadline=2026-12-25` | 1 |
+| 10 | 机器学习课程每周什么时候上课？ | `course_schedule=每周二 19:00` | 2 |
+
+补充用例：上传 `huawei-invoice.txt` 后问「华为云发票的抬头是什么？」→ 给出 `type=source` 的原文分片引用（可经 `GET /api/v1/sources/{id}` 点开）；问「我家猫今天打了几只鸟？」→ `answer=资料中没有找到相关内容。`、`citations=[]`、`confidence=0.0`。
+
+### 9.3 输出样本（mock 模式，原文）
+
+Q1 `我的笔记本保修什么时候到期？`（confidence 0.98）：
+
+```
+根据你的资料，找到 2 条相关记录：
+「iPhone 15」 保修截止日：warranty_until=2026-12-20（来源：人工录入）[1]
+「ThinkPad X1」 保修截止日：warranty_until=2027-06-01（来源：人工录入）[2]
+```
+
+Q11 `华为云发票的抬头是什么？`（citations 含 fact / event / source 三类，均指向 `huawei-invoice.txt`）：
+
+```
+根据你的资料，找到 3 条相关记录：
+「未命名设备」 购买日期：purchased_at=2026-11-20（来源：huawei-invoice.txt）[1]
+事件「购买未命名设备」（2026-11-19，来源：huawei-invoice.txt）[2]
+原文片段（来源：huawei-invoice.txt）：电子发票 / 发票抬头：个人用户张三 / 销售方：华为云技术服务有限公司 / 项目：云服务器续费 / 金额：¥329.00 / 开票日期：2026-11-20[3]
+```
+
+（` / ` 代表原文换行；事件、实体名来自 mock 抽取器的确定性输出。）
+
+### 9.4 红线验证
+
+| 红线 | 测试 | 结论 |
+| --- | --- | --- |
+| 跨账号返回空证据 | `AskIsolationIntegrationTest.crossAccountQuestionReturnsNoEvidence` | 他人问同一问题：`citations=[]`、无实体名/证据文本泄漏；他人访问引用记录返回非 0 code |
+| 无引用不输出结论 | `AskServiceImplTest.modelOutputWithoutCitationIsDiscarded` | 模型输出无有效证据编号 → 丢弃，改模板回答并带引用 |
+| MaaS 降级不白屏 | `AskServiceImplTest.llmFailureDegradesToTemplateAnswerWithEvidenceList` | LlmProvider 抛异常 → 模板回答 + 证据列表，响应头 `X-Nexus-Ask-Degraded: true` |
+| 模型自造编号无效 | `AnswerCitationResolverTest.unknownOrHallucinatedLabelsAreNotCited` | 清单外编号不计入 citations |
+| 重排失败回退 | `EvidenceRerankerTest.llmFailureFallsBackToLexicalOrder` | 异常后保持词面顺序 |
+
+全量回归：`mvn -q -o test` → **206 tests / 0 failures**（基线 158 + 本轮新增 48）。
+
+### 9.5 real 全链路回归清单（凭据到位后执行）
+
+1. `NEXUS_AI_MODE=real` + `NEXUS_AI_MAAS_*` 配置完整，启动后 `POST /api/v1/ask` 问第 9.2 节 10 个问题，逐条保存：问题、模型原文输出（含证据编号）、解析后 answer/confidence/citations、耗时。
+2. 重点观察：模型是否原样复制证据编号（含 19 位雪花 id 的长编号）；是否出现未标注引用的句子（应被丢弃改走模板）；多候选时 `ask-rerank` 输出 JSON 是否合法。
+3. 记录两次调用的耗时分布；若端到端超过 8 秒，演示前用 `NEXUS_AI_ASK_RERANK_ENABLED=false` 关闭语义重排（词面排序已能命中 10 题）。
+4. 回填本节：真实输出样本 + 耗时表，替换 9.3 节 mock 样本作为答辩证据（mock 样本保留作对照）。

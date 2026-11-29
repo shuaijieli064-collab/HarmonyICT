@@ -7,6 +7,7 @@ import com.nexus.common.result.PageResult;
 import com.nexus.common.result.ResultCode;
 import com.nexus.ingestion.pipeline.ExtractionPipelineService;
 import com.nexus.ingestion.storage.StorageProvider;
+import com.nexus.world.dto.SourceDownloadUrlResponse;
 import com.nexus.world.dto.SourceResponse;
 import com.nexus.world.entity.WorldSource;
 import com.nexus.world.mapper.WorldSourceMapper;
@@ -35,6 +36,8 @@ public class SourceServiceImpl implements SourceService {
 
     private static final long MAX_FILE_SIZE = 20L * 1024 * 1024;
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of("pdf", "docx", "xlsx", "txt", "md", "png", "jpg");
+    /** 不支持预签名的存储实现回退到该路径（SourceController content 端点），只返回相对路径不拼主机名 */
+    private static final String CONTENT_PATH_PATTERN = "/api/v1/sources/%d/content";
 
     private final WorldSourceMapper sourceMapper;
     private final StorageProvider storageProvider;
@@ -111,6 +114,17 @@ public class SourceServiceImpl implements SourceService {
     public byte[] loadFile(Long userId, Long sourceId) {
         WorldSource source = requireSource(userId, sourceId);
         return storageProvider.load(userId, source.getObsKey());
+    }
+
+    @Override
+    public SourceDownloadUrlResponse getDownloadUrl(Long userId, Long sourceId) {
+        WorldSource source = requireSource(userId, sourceId);
+        return storageProvider.presignDownload(userId, source.getObsKey())
+                .map(link -> new SourceDownloadUrlResponse(sourceId, storageProvider.providerName(),
+                        link.url(), link.expiresAt()))
+                // 本地磁盘等不支持预签名：回退到需认证的流式下载路径，前端 fetch 带 token 后 blob 打开
+                .orElseGet(() -> new SourceDownloadUrlResponse(sourceId, storageProvider.providerName(),
+                        CONTENT_PATH_PATTERN.formatted(sourceId), null));
     }
 
     private WorldSource requireSource(Long userId, Long sourceId) {

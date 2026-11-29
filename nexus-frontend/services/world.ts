@@ -35,6 +35,11 @@ export function getWorldGraph() {
   return request<WorldGraphResponse>("/api/v1/world/graph");
 }
 
+/** 事实详情（契约 5.2：GET /api/v1/facts/{id}；Ask NEXUS 引用点开事实详情用） */
+export function getFactDetail(id: string) {
+  return request<Fact>(`/api/v1/facts/${id}`);
+}
+
 /** 事实历史版本（扩展 B 组）：链式失效保留的全部版本按时间倒序 */
 export function getFactHistory(id: string) {
   return request<Fact[]>(`/api/v1/facts/${id}/history`);

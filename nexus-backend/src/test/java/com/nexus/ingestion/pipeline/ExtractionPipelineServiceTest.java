@@ -7,7 +7,9 @@ import com.nexus.ai.dto.OcrRequest;
 import com.nexus.ingestion.storage.StorageProvider;
 import com.nexus.world.dto.EventCreateRequest;
 import com.nexus.world.dto.FactCreateRequest;
+import com.nexus.world.entity.SourceChunk;
 import com.nexus.world.entity.WorldSource;
+import com.nexus.world.mapper.SourceChunkMapper;
 import com.nexus.world.mapper.WorldEventMapper;
 import com.nexus.world.mapper.WorldSourceMapper;
 import com.nexus.world.service.WorldEntityService;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -53,6 +56,12 @@ class ExtractionPipelineServiceTest {
     private WorldEventMapper eventMapper;
 
     @Mock
+    private SourceChunkMapper chunkMapper;
+
+    @Captor
+    private ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<SourceChunk>> deleteWrapperCaptor;
+
+    @Mock
     private StorageProvider storageProvider;
 
     @Mock
@@ -76,7 +85,12 @@ class ExtractionPipelineServiceTest {
 
     @BeforeEach
     void setUp() {
-        pipeline = new ExtractionPipelineService(sourceMapper, eventMapper, storageProvider, textExtractor,
+        // 纯单测无 MyBatis 容器，手工注册 SourceChunk 表元信息，供 LambdaQueryWrapper 解析列名
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(
+                        new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
+                SourceChunk.class);
+        pipeline = new ExtractionPipelineService(sourceMapper, eventMapper, chunkMapper, storageProvider, textExtractor,
                 extractionProvider, entityService, factService, eventService, objectMapper);
         when(sourceMapper.selectById(9L)).thenReturn(pendingSource());
         when(sourceMapper.updateById(any(WorldSource.class))).thenReturn(1);
@@ -147,6 +161,46 @@ class ExtractionPipelineServiceTest {
         FactCreateRequest brand = created.get(1);
         assertEquals("inferred", brand.factStatus());
         assertNull(brand.validFrom());
+    }
+
+    @Test
+    void pipelineWritesSourceChunksDeleteThenInsertWithUserScope() {
+        when(textExtractor.extract(eq("pdf"), any())).thenReturn(
+                new SourceTextExtractor.ExtractedText("保修截止 2027-06-01\n\n价格 8999 元",
+                        null, null));
+
+        pipeline.processAsync(1L, 9L);
+
+        // 先删后插：删除条件必须同时带 user_id 与 source_id（隔离红线 + 重抽幂等）
+        verify(chunkMapper).delete(deleteWrapperCaptor.capture());
+        String sql = deleteWrapperCaptor.getValue().getSqlSegment();
+        assertTrue(sql.contains("user_id"), "删除分片必须带 user_id: " + sql);
+        assertTrue(sql.contains("source_id"), "删除分片必须带 source_id: " + sql);
+
+        ArgumentCaptor<SourceChunk> insertCaptor = ArgumentCaptor.forClass(SourceChunk.class);
+        verify(chunkMapper, org.mockito.Mockito.times(1)).insert(insertCaptor.capture());
+        List<SourceChunk> inserted = insertCaptor.getAllValues();
+        assertEquals(0, inserted.get(0).getChunkIndex());
+        assertEquals("保修截止 2027-06-01\n价格 8999 元", inserted.get(0).getContent());
+        assertEquals(1L, inserted.get(0).getUserId());
+        assertEquals(9L, inserted.get(0).getSourceId());
+        assertNotNull(inserted.get(0).getCreatedAt());
+        // 状态仍走 parsed：分片写入不影响主链路
+        ArgumentCaptor<WorldSource> sourceCaptor = ArgumentCaptor.forClass(WorldSource.class);
+        verify(sourceMapper, org.mockito.Mockito.atLeastOnce()).updateById(sourceCaptor.capture());
+        assertEquals("parsed", sourceCaptor.getValue().getStatus());
+    }
+
+    @Test
+    void pipelineIgnoresChunkWriteFailureAndStillParses() {
+        when(textExtractor.extract(eq("pdf"), any())).thenReturn(
+                new SourceTextExtractor.ExtractedText("全文内容", null, null));
+        when(chunkMapper.delete(any())).thenThrow(new IllegalStateException("db down"));
+
+        ArgumentCaptor<WorldSource> captor = runAndCaptureSource();
+
+        assertEquals("parsed", captor.getValue().getStatus());
+        verify(factService, org.mockito.Mockito.times(2)).create(eq(1L), any());
     }
 
     @Test

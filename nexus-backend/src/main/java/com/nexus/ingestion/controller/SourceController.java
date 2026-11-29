@@ -4,6 +4,7 @@ import com.nexus.auth.UserContext;
 import com.nexus.common.result.PageResult;
 import com.nexus.common.result.Result;
 import com.nexus.ingestion.service.SourceService;
+import com.nexus.world.dto.SourceDownloadUrlResponse;
 import com.nexus.world.dto.SourceResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -54,5 +55,14 @@ public class SourceController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment")
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .body(content);
+    }
+
+    /**
+     * 原文下载直链（契约 4.5）：云上为 OBS 预签名 URL，本地为需认证的 content 相对路径。
+     * 响应体含短时效签名，禁止被任何日志/拦截器打印响应体（红线 3）。
+     */
+    @GetMapping("/{id}/download-url")
+    public Result<SourceDownloadUrlResponse> downloadUrl(@PathVariable Long id) {
+        return Result.ok(sourceService.getDownloadUrl(UserContext.get(), id));
     }
 }

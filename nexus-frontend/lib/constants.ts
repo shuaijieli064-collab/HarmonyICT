@@ -5,9 +5,10 @@ export interface NavItem {
   label: string;
 }
 
-/** 八大页面导航，顺序即产品主流程 */
+/** 九大页面导航，顺序即产品主流程（/ask 为最终版冲刺 P0-1 新增，置于驾驶舱之后） */
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/", label: "驾驶舱" },
+  { href: "/ask", label: "Ask NEXUS" },
   { href: "/world-model", label: "世界模型" },
   { href: "/intelligence-center", label: "情报中心" },
   { href: "/decision-lab", label: "决策实验室" },
@@ -80,3 +81,33 @@ export const UPLOAD_MAX_SIZE_MB = UPLOAD_MAX_SIZE / (1024 * 1024);
  * 默认关闭（真实联调态，显示占位说明）；演示场景可设 NEXT_PUBLIC_USE_MOCK_DATA=true 开启。
  */
 export const USE_MOCK_FALLBACK = process.env.NEXT_PUBLIC_USE_MOCK_DATA === "true";
+
+/** Ask NEXUS Mock 开关：后端 POST /api/v1/ask 未就绪时用 mock/ask.ts 演示问答链路（C-1 先行联调）。
+ * 默认关闭（真实接口态）；设 NEXT_PUBLIC_ASK_MOCK=true 开启，开启后支持 ?preview=empty|degraded|error 预览三种状态。
+ */
+export const ASK_USE_MOCK = process.env.NEXT_PUBLIC_ASK_MOCK === "true";
+
+/** 提问长度上限（字符）：超长问题在输入框就地提示，不发请求 */
+export const ASK_QUESTION_MAX_LENGTH = 200;
+
+/** Ask NEXUS 预设问题：覆盖冲刺验收列举的保修/订阅/预算/截止日/证书/任务等场景，作为快捷提问入口。
+ * 正式验收清单以 A-6/B-3 产出的「10 个预设问题」为准，届时同步此处文案。 */
+export const ASK_PRESET_QUESTIONS: readonly string[] = [
+  "我的笔记本保修什么时候到期？",
+  "我有哪些订阅？每月各多少钱？",
+  "我的月度预算是多少？",
+  "最近有哪些截止日期？",
+  "我的证书什么时候过期？",
+  "我有哪些未完成的任务？",
+  "我的保险什么时候需要续费？",
+  "我的房租合同什么时候到期？",
+  "我最近一笔大额支出是什么？",
+  "我的体检报告里有哪些异常指标？",
+] as const;
+
+/** 引用类型 → 展示文案（契约 type：fact/source/event；未知类型原样展示） */
+export const ASK_CITATION_TYPE_MAP = {
+  fact: { label: "事实", text: "text-primary", bg: "bg-primary/15" },
+  source: { label: "原文", text: "text-accent", bg: "bg-accent/15" },
+  event: { label: "事件", text: "text-secondary", bg: "bg-secondary/15" },
+} as const;

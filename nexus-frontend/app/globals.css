@@ -155,6 +155,14 @@ body {
   transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
 }
 
+/* 侧滑玻璃面板（如 Ask NEXUS 引用抽屉）：承载正文级内容，底色比 glass-nav 更实（画布提亮色 88% + 高模糊），
+ * 保证面板内文字不与背后页面文字叠影；不绑定 position（glass-nav 的 position:relative 会压过工具类的 fixed） */
+.glass-panel {
+  background: color-mix(in srgb, var(--bg-canvas-elev) 88%, transparent);
+  backdrop-filter: blur(var(--glass-blur-strong)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(140%);
+}
+
 .glass-input:focus,
 .glass-input:focus-visible {
   outline: none;
@@ -431,6 +439,7 @@ button {
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass-card,
   .glass-nav,
+  .glass-panel,
   .glass-input {
     background: var(--bg-canvas-elev);
   }

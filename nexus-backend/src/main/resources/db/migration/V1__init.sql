@@ -46,6 +46,20 @@ CREATE TABLE IF NOT EXISTS world_sources (
 CREATE INDEX IF NOT EXISTS idx_ws_user_status ON world_sources (user_id, status);
 CREATE INDEX IF NOT EXISTS idx_ws_user_sha256 ON world_sources (user_id, sha256);
 
+-- 原文分片表（最终版冲刺 P0-1 Ask NEXUS）：上传抽取时按段落切分写入，供问答检索引用原文；
+-- (source_id, chunk_index) 唯一，重抽先删后插保证幂等；已上线库由 V2__source_chunks.sql 增量建表
+CREATE TABLE IF NOT EXISTS source_chunks (
+    id          BIGINT PRIMARY KEY,
+    source_id   BIGINT       NOT NULL REFERENCES world_sources(id),
+    user_id     BIGINT       NOT NULL REFERENCES users(id),
+    chunk_index INT          NOT NULL,
+    page        INT,                                     -- 所属页码（OCR 可得分页时回填，可为空）
+    content     TEXT         NOT NULL,
+    created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_source_chunk UNIQUE (source_id, chunk_index)
+);
+CREATE INDEX IF NOT EXISTS idx_sc_user_source ON source_chunks (user_id, source_id);
+
 CREATE TABLE IF NOT EXISTS world_facts (
     id           BIGINT PRIMARY KEY,
     user_id      BIGINT       NOT NULL REFERENCES users(id),
