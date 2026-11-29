@@ -9,15 +9,16 @@
 | --- | --- |
 | `nexus-backend.service` | systemd unit：以 `prod` profile 启动后端 jar |
 | `nexus-frontend.service` | systemd unit：`next start` 启动前端（:3000） |
-| `nginx-nexus.conf` | nginx 站点：`/api` 反代 :8080，其余走 :3000，上传上限 20M（**仅域名备案后同源部署时启用**；演示口径 EIP:3000/8080 直连无需 nginx） |
+| `nginx-nexus.conf` | nginx 站点：监听 80，`/api` 反代 :8080，其余走 :3000，上传上限 20M（**仅域名备案后同源部署时启用**；演示口径 EIP:3000/8080 直连无需 nginx） |
 | `nexus-deploy.sh` | 安装 / 上传 / 启停 / 状态 / 健康检查脚本；`health` 免 root 快检（systemd / 端口 / 双探活 / 前端），`pre-demo <EIP>` 演示前一键自检（叠加云连通性日志 / 凭据齐备性 / 资源 / 公网）；`install` 不启用 nginx，备案后可用 `enable-nginx` 显式启用 |
+| `nexus.env.template` | ECS 凭据模板（只含占位符，复制到 `/etc/nexus/nexus.env` 后填真实值） |
 | `HEALTH-CHECK.md` | 16 项逐服务健康检查命令、演示前自检清单（T-30/T-20/T-10/T-0）、常见故障速查（W-2） |
 | `OBS-LIFECYCLE.md` + `obs-lifecycle.json` | OBS 桶生命周期策略方案：30 天转低频 + 清理碎片；控制台 / obsutil 两种下发方式；与预签名下载的衔接（W-1） |
 
 ## 2. 首次部署步骤（在 ECS 上，Ubuntu/CentOS）
 
 ```bash
-# 1) 安装运行时：Java 21、Node 20+、nginx；创建专用用户
+# 1) 安装运行时：Java 21、Node 22（与本机构建版本一致）、可选 nginx（仅备案后同源用）；创建专用用户
 sudo useradd -m -s /bin/bash nexus
 
 # 2) 写入凭据（仅本机，禁止入库/回显）
@@ -25,7 +26,7 @@ sudo install -d -m 700 /etc/nexus
 sudo vi /etc/nexus/nexus.env      # 见下方变量清单，chmod 600
 sudo chmod 600 /etc/nexus/nexus.env
 
-# 3) 构建产物（本地或 CodeArts）
+# 3) 构建产物（本机；CodeArts 构建 Next 16 受 glibc/SWC 限制，前端定稿本机构建）
 #    后端：nexus-backend 是独立 Maven 项目（无聚合父 pom），须在其目录内构建
 #         cd nexus-backend && mvn -q clean package -DskipTests
 #    前端：cd nexus-frontend && NEXT_PUBLIC_API_BASE_URL=http://<EIP>:8080 npm ci && npm run build
@@ -50,7 +51,7 @@ sudo ./deploy/nexus-deploy.sh health
 - `NEXUS_OBS_ENDPOINT/BUCKET/AK/SK`
 - `NEXUS_AI_MAAS_BASE_URL/API_KEY/MODEL/COMPLETION_PATH`
 - `NEXUS_AI_OCR_IAM_ENDPOINT/ENDPOINT/USERNAME/PASSWORD/DOMAIN_NAME/PROJECT_ID`
-- `NEXUS_CORS_ORIGINS`（公网 EIP 或域名，逗号分隔）
+- `NEXUS_CORS_ORIGINS`（前端入口地址，演示口径为 `http://<EIP>:3000`；备案后改域名，逗号分隔）
 
 红线：禁止把任一值写入仓库、流水线文本、日志或对话；`git grep` 终检必须无明文密钥。
 
