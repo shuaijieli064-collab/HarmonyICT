@@ -5,12 +5,17 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexus.agent.entity.AgentActionLog;
 import com.nexus.agent.mapper.AgentActionLogMapper;
+import com.nexus.agent.util.AgentAuditSupport;
 import com.nexus.common.exception.BizException;
+import com.nexus.common.result.ResultCode;
 import com.nexus.task.dto.TaskCreateRequest;
 import com.nexus.task.dto.TaskResponse;
 import com.nexus.task.service.TaskService;
+import com.nexus.world.dto.EventCreateRequest;
+import com.nexus.world.dto.EventResponse;
 import com.nexus.world.dto.FactResponse;
 import com.nexus.world.dto.FactUpdateRequest;
+import com.nexus.world.service.WorldEventService;
 import com.nexus.world.service.WorldFactService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,13 +41,16 @@ public class AgentActionExecutor {
     private final AgentActionLogMapper logMapper;
     private final TaskService taskService;
     private final WorldFactService factService;
+    private final WorldEventService eventService;
     private final ObjectMapper objectMapper;
 
     public AgentActionExecutor(AgentActionLogMapper logMapper, TaskService taskService,
-                               WorldFactService factService, ObjectMapper objectMapper) {
+                               WorldFactService factService, WorldEventService eventService,
+                               ObjectMapper objectMapper) {
         this.logMapper = logMapper;
         this.taskService = taskService;
         this.factService = factService;
+        this.eventService = eventService;
         this.objectMapper = objectMapper;
     }
 
@@ -64,9 +72,11 @@ public class AgentActionExecutor {
                 executeOne(userId, actionLog);
                 success++;
             } catch (Exception e) {
-                // 单条失败不影响其余动作；失败结果落库留痕
+                // 单条失败不影响其余动作；失败原因随 audit 段落库，供前端时间线展示
                 log.warn("动作执行失败: logId={}, type={}, reason={}",
                         actionLog.getId(), actionLog.getActionType(), e.getMessage());
+                actionLog.setPayload(AgentAuditSupport.write(actionLog.getPayload(),
+                        "failureReason", e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
                 markResult(actionLog, "failure");
             }
         }
@@ -74,6 +84,15 @@ public class AgentActionExecutor {
     }
 
     private void executeOne(Long userId, AgentActionLog actionLog) {
+        // 执行路径再次校验白名单与级别，防止历史数据或绕过编排器写入的危险动作被执行
+        String actionType = actionLog.getActionType();
+        if (AgentCapabilityCatalog.isForbidden(actionType)) {
+            throw new BizException(ResultCode.AGENT_PERMISSION_DENIED, "禁止执行高风险动作: " + actionType);
+        }
+        String level = actionLog.getLevel();
+        if (level != null && !List.of("L0", "L1", "L2").contains(level)) {
+            throw new BizException(ResultCode.AGENT_PERMISSION_DENIED, "非法操作级别: " + level);
+        }
         Map<String, Object> payload = parsePayload(actionLog.getPayload());
         switch (actionLog.getActionType() == null ? "" : actionLog.getActionType()) {
             case "create_task" -> {
@@ -92,9 +111,36 @@ public class AgentActionExecutor {
                 markResult(actionLog, "success");
                 log.info("Agent 动作 update_fact 执行成功: runId={}, newFactId={}", actionLog.getRunId(), fact.id());
             }
+            case "create_event" -> {
+                EventResponse event = eventService.create(userId, toEventRequest(payload));
+                actionLog.setTargetType("event");
+                actionLog.setTargetId(event.id());
+                markResult(actionLog, "success");
+                log.info("Agent 动作 create_event 执行成功: runId={}, eventId={}",
+                        actionLog.getRunId(), event.id());
+            }
             default -> // 未登记类型不臆造执行语义，保持 pending 等待登记
                 log.debug("未登记的 Agent 动作类型，保持 pending: {}", actionLog.getActionType());
         }
+    }
+
+    private EventCreateRequest toEventRequest(Map<String, Object> payload) {
+        Instant occurredAt = null;
+        if (payload.get("occurredAt") != null) {
+            // 复用规则层的容错日期解析（兼容 yyyy-MM-dd、ISO 带秒/省略秒等多种口径）
+            occurredAt = com.nexus.ai.risk.RiskEvaluationContext
+                    .parseInstant(String.valueOf(payload.get("occurredAt")))
+                    .orElseThrow(() -> new BizException(com.nexus.common.result.ResultCode.PARAM_INVALID,
+                            "occurredAt 日期格式不合法"));
+        }
+        Long entityId = payload.get("entityId") == null ? null
+                : Long.valueOf(String.valueOf(payload.get("entityId")));
+        return new EventCreateRequest(entityId,
+                optionalString(payload, "eventType") == null ? "other" : optionalString(payload, "eventType"),
+                requireString(payload, "title"),
+                optionalString(payload, "description"),
+                occurredAt,
+                null);
     }
 
     private TaskCreateRequest toTaskRequest(Map<String, Object> payload) {
@@ -144,8 +190,12 @@ public class AgentActionExecutor {
     }
 
     private void markResult(AgentActionLog actionLog, String result) {
+        Instant now = Instant.now();
         actionLog.setResult(result);
-        actionLog.setUpdatedAt(Instant.now());
+        actionLog.setUpdatedAt(now);
+        actionLog.setPayload(AgentAuditSupport.write(actionLog.getPayload(), Map.of(
+                "executedAt", now.toString(),
+                "executionResult", result)));
         logMapper.updateById(actionLog);
     }
 }

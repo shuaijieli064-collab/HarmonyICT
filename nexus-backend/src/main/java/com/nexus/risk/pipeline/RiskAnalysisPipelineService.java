@@ -58,24 +58,30 @@ public class RiskAnalysisPipelineService {
 
     /** 系统级定时扫描：与 RiskRuleEngine 同频，按用户分组构建快照后交 Provider 分析 */
     @Scheduled(fixedDelay = 60_000, initialDelay = 30_000)
-    public void scan() {
+    public void scheduledScan() {
         try {
-            List<WorldFact> activeFacts = factMapper.selectList(new LambdaQueryWrapper<WorldFact>()
-                    .eq(WorldFact::getStatus, "active"));
-            if (activeFacts.isEmpty()) {
-                return;
-            }
-            int created = 0;
-            for (Long userId : activeFacts.stream().map(WorldFact::getUserId).distinct().toList()) {
-                created += analyzeUser(userId, activeFacts);
-            }
-            if (created > 0) {
-                log.info("风险分析管线本轮产生 {} 条风险", created);
-            }
+            scanNow();
         } catch (Exception e) {
             // 后台任务不允许中断调度，吞异常记日志
             log.error("风险分析管线扫描异常", e);
         }
+    }
+
+    /** 手动/同步触发扫描（演示与联调用），返回本轮新增风险数 */
+    public int scanNow() {
+        List<WorldFact> activeFacts = factMapper.selectList(new LambdaQueryWrapper<WorldFact>()
+                .eq(WorldFact::getStatus, "active"));
+        if (activeFacts.isEmpty()) {
+            return 0;
+        }
+        int created = 0;
+        for (Long userId : activeFacts.stream().map(WorldFact::getUserId).distinct().toList()) {
+            created += analyzeUser(userId, activeFacts);
+        }
+        if (created > 0) {
+            log.info("风险分析管线本轮产生 {} 条风险", created);
+        }
+        return created;
     }
 
     private int analyzeUser(Long userId, List<WorldFact> allActiveFacts) {
@@ -126,16 +132,19 @@ public class RiskAnalysisPipelineService {
     }
 
     private int createIfAbsent(Long userId, RiskAnalysisRequest.DetectedRisk detected) {
-        if (detected.entityId() == null) {
-            // 幂等键依赖 entityId 定位实体，无实体归属的候选风险丢弃并记日志（可追溯性不足不入库）
-            log.warn("风险候选缺少 entityId，丢弃: ruleCode={} title={}", detected.ruleCode(), detected.title());
-            return 0;
-        }
-        Long exists = riskMapper.selectCount(new LambdaQueryWrapper<WorldRisk>()
+        // 幂等键：有实体归属用 (user, entityId, ruleCode)；无归属（如跨实体日程冲突）用
+        // (user, ruleCode, title) + entityId IS NULL。DDL 的 entity_id 可空，故不再丢弃候选，
+        // 否则这类风险（事件无 entityId）会永久丢失且日志告警被淹没。
+        LambdaQueryWrapper<WorldRisk> duplicate = new LambdaQueryWrapper<WorldRisk>()
                 .eq(WorldRisk::getUserId, userId)
-                .eq(WorldRisk::getEntityId, detected.entityId())
                 .eq(WorldRisk::getRuleCode, detected.ruleCode())
-                .ne(WorldRisk::getStatus, "resolved"));
+                .ne(WorldRisk::getStatus, "resolved");
+        if (detected.entityId() != null) {
+            duplicate.eq(WorldRisk::getEntityId, detected.entityId());
+        } else {
+            duplicate.isNull(WorldRisk::getEntityId).eq(WorldRisk::getTitle, detected.title());
+        }
+        Long exists = riskMapper.selectCount(duplicate);
         if (exists != null && exists > 0) {
             return 0;
         }

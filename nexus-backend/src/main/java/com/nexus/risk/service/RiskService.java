@@ -21,4 +21,19 @@ public interface RiskService {
 
     /** 解决风险：status → resolved；幂等返回成功 */
     RiskResponse resolve(Long userId, Long id);
+
+    /**
+     * 手动触发一次全量风险扫描（演示与联调：避免等待 60s 定时周期）。
+     * 红线不变：风险仍只由规则引擎产生，本方法只是同步触发既有扫描逻辑。
+     *
+     * @return 本轮新增风险数（两个引擎合计）
+     */
+    int scanNow();
+
+    /**
+     * 近 N 天风险趋势（快照数据，缺失日期补 0）。
+     *
+     * @param days 天数（缺省 7，上限 30）
+     */
+    java.util.List<com.nexus.risk.snapshot.RiskSnapshotService.TrendPoint> trend(Long userId, int days);
 }

@@ -8,16 +8,19 @@ import RiskSummaryCard from "@/components/dashboard/risk-summary-card";
 import AgentTaskCard from "@/components/dashboard/agent-task-card";
 import GoalProgressCard from "@/components/dashboard/goal-progress";
 import TodayActions from "@/components/dashboard/today-actions";
-import { listEntities, listEvents, listFacts } from "@/services/world";
+import { listEvents } from "@/services/world";
 import { listRisks } from "@/services/risks";
-import { listTasks } from "@/services/tasks";
 import { listRuns } from "@/services/agent";
+import { getDashboardSummary, getHealthScore } from "@/services/dashboard";
 import { isLoggedIn } from "@/services/auth";
+import { USE_MOCK_FALLBACK } from "@/lib/constants";
 import { MOCK_ACTIONS, MOCK_GOALS } from "@/mock/dashboard";
+import HealthGauge from "@/components/dashboard/health-gauge";
 import type {
   AgentRun,
   AgentTask,
   EventItem,
+  HealthScore,
   Risk,
   RiskItem,
   StatusMetric,
@@ -27,8 +30,6 @@ import type {
 /** 驾驶舱数据区（已切真实接口）：状态指标、近期事件、风险摘要、Agent 任务。
  * 目标进度与今日行动契约暂无对应接口，沿用 Mock（mock/dashboard.ts 已标注）。
  */
-
-const PAGE_SIZE_1 = 1;
 
 function toStatusMetric(metrics: {
   factTotal: number;
@@ -62,6 +63,7 @@ function toRiskItem(risk: Risk): RiskItem {
     level: risk.level,
     title: risk.title,
     reason: risk.description || (risk.ruleCode ? `触发规则 ${risk.ruleCode}` : risk.riskType),
+    ruleCode: risk.ruleCode,
     relatedFactCount: null,
   };
 }
@@ -87,6 +89,7 @@ type LoadState =
       events: WorldEvent[];
       risks: RiskItem[];
       runs: AgentTask[];
+      health: HealthScore | null;
     };
 
 export default function DashboardData() {
@@ -100,25 +103,29 @@ export default function DashboardData() {
         return { phase: "error", message: "请先登录后再查看驾驶舱数据" };
       }
       try {
-        const [facts, entities, risks, tasks, events, runs] = await Promise.all([
-          listFacts({ page: 1, pageSize: PAGE_SIZE_1 }),
-          listEntities({ page: 1, pageSize: PAGE_SIZE_1 }),
+        // 概览指标走聚合接口（一次返回计数与风险分布），事件/风险/Agent 列表仍取各自契约接口；
+        // 健康度独立接口失败不阻塞驾驶舱（降级为 null 隐藏仪表）
+        const [summary, risks, events, runs, healthResult] = await Promise.allSettled([
+          getDashboardSummary(),
           listRisks({ status: "open", page: 1, pageSize: 5 }),
-          listTasks({ page: 1, pageSize: PAGE_SIZE_1 }),
           listEvents({ page: 1, pageSize: 5 }),
           listRuns({ page: 1, pageSize: 3 }),
+          getHealthScore(),
         ]);
+        if (summary.status !== "fulfilled") throw summary.reason;
+        const health = healthResult.status === "fulfilled" ? healthResult.value : null;
         return {
           phase: "ready",
           metrics: toStatusMetric({
-            factTotal: facts.total,
-            entityTotal: entities.total,
-            openRiskTotal: risks.total,
-            taskTotal: tasks.total,
+            factTotal: summary.value.factTotal,
+            entityTotal: summary.value.entityTotal,
+            openRiskTotal: summary.value.openRiskTotal,
+            taskTotal: summary.value.taskTotal,
           }),
-          events: events.records.map(toTimelineEvent),
-          risks: risks.records.map(toRiskItem),
-          runs: runs.records.map(toAgentTask),
+          events: events.status === "fulfilled" ? events.value.records.map(toTimelineEvent) : [],
+          risks: risks.status === "fulfilled" ? risks.value.records.map(toRiskItem) : [],
+          runs: runs.status === "fulfilled" ? runs.value.records.map(toAgentTask) : [],
+          health,
         };
       } catch (err) {
         return {
@@ -145,27 +152,44 @@ export default function DashboardData() {
   }, []);
 
   if (state.phase !== "ready") {
+    if (state.phase === "loading") {
+      // 骨架屏：形状匹配布局（指标卡 + 双面板），替代文字加载
+      return (
+        <section aria-label="驾驶舱加载中" className="space-y-6">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div key={index} className="skeleton h-24 rounded-xl" />
+            ))}
+          </div>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div className="skeleton h-56 rounded-xl" />
+            <div className="skeleton h-56 rounded-xl" />
+          </div>
+        </section>
+      );
+    }
     return (
       <section
         aria-label="驾驶舱数据"
         className="flex min-h-40 items-center justify-center rounded-xl border border-secondary/10 bg-card"
       >
-        {state.phase === "loading" ? (
-          <p className="text-sm text-muted">正在加载真实接口数据…</p>
-        ) : (
-          <div className="space-y-3 text-center">
-            <p className="text-sm text-warning">{state.message}</p>
-            <Link href="/login" className="inline-block text-sm text-primary hover:underline">
-              前往登录 / 注册 →
-            </Link>
-          </div>
-        )}
+        <div className="space-y-3 text-center">
+          <p className="text-sm text-warning">{state.message}</p>
+          <Link href="/login" className="inline-block text-sm text-primary hover:underline">
+            前往登录 / 注册 →
+          </Link>
+        </div>
       </section>
     );
   }
 
   return (
     <>
+      {state.health && (
+        <section aria-label="世界模型健康度">
+          <HealthGauge health={state.health} />
+        </section>
+      )}
       <section aria-label="当前状态">
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           {state.metrics.map((metric) => (
@@ -221,16 +245,28 @@ export default function DashboardData() {
 
       <section aria-label="目标进度">
         <h2 className="mb-3 text-base font-semibold text-content">目标进度</h2>
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {MOCK_GOALS.map((goal) => (
-            <GoalProgressCard key={goal.id} goal={goal} />
-          ))}
-        </div>
+        {USE_MOCK_FALLBACK ? (
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {MOCK_GOALS.map((goal) => (
+              <GoalProgressCard key={goal.id} goal={goal} />
+            ))}
+          </div>
+        ) : (
+          <p className="rounded-xl border border-secondary/10 bg-card p-4 text-sm text-muted">
+            目标进度为演示数据（契约暂无对应接口），设 NEXT_PUBLIC_USE_MOCK_DATA=true 开启
+          </p>
+        )}
       </section>
 
       <section aria-label="今日行动">
         <h2 className="mb-3 text-base font-semibold text-content">今日行动</h2>
-        <TodayActions actions={MOCK_ACTIONS} />
+        {USE_MOCK_FALLBACK ? (
+          <TodayActions actions={MOCK_ACTIONS} />
+        ) : (
+          <p className="rounded-xl border border-secondary/10 bg-card p-4 text-sm text-muted">
+            今日行动为演示数据（契约暂无对应接口），设 NEXT_PUBLIC_USE_MOCK_DATA=true 开启
+          </p>
+        )}
       </section>
     </>
   );

@@ -42,6 +42,8 @@ export interface RiskItem {
   level: RiskLevel;
   title: string;
   reason: string;
+  /** 触发规则编码（如 CERT_EXPIRY_30D），展示规则徽章用 */
+  ruleCode?: string | null;
   relatedFactCount: number | null;
 }
 
@@ -64,13 +66,14 @@ export interface ActionItem {
 /** 上传文件状态 */
 export type UploadStatus = "pending" | "uploading" | "extracting" | "done" | "failed";
 
-/** 上传文件条目 */
+/** 上传文件条目（sourceId 为契约 4.2 第一步返回，失败重试轮询时复用） */
 export interface UploadFileItem {
   id: string;
   name: string;
   size: number;
   progress: number;
   status: UploadStatus;
+  sourceId?: string;
 }
 
 /** 抽取文件状态（契约 4.3 来源列表 status） */
@@ -215,7 +218,22 @@ export type AgentLogLevel = "L0" | "L1" | "L2";
 /** Agent 操作日志结果（后端 DDL chk_log_result） */
 export type AgentLogResult = "pending" | "success" | "failure" | "denied";
 
-/** Agent 操作日志（契约 8；payload 为 JSON 字符串，展示前需 JSON.parse） */
+/** Agent 审计摘要（第②线 V3 新增 AgentAuditTrail，随 payload 的 audit 段落库、查询时解析）。
+ * 字段以 v3/agent 的 AgentAuditTrail.java 为准，前端不自行造字段、不改 api-spec 主文档。 */
+export interface AgentAuditTrail {
+  action: string | null;
+  authorizedBy: string | null;
+  authorizedAt: string | null;
+  decision: "approved" | "denied" | null;
+  changedField: string | null;
+  beforeValue: string | null;
+  afterValue: string | null;
+  failureReason: string | null;
+  executionSummary: string | null;
+}
+
+/** Agent 操作日志（契约 8；payload 为 JSON 字符串，展示前需 JSON.parse）
+ * V3：audit 为后端从 payload.audit 解析出的结构化审计摘要，旧数据可能为 null。 */
 export interface AgentActionLog {
   id: string;
   actionType: string;
@@ -226,10 +244,180 @@ export interface AgentActionLog {
   result: AgentLogResult;
   authorized: boolean;
   createdAt: string;
+  audit?: AgentAuditTrail | null;
 }
 
 /** Agent 执行详情（契约 8：run 本体 + 操作日志列表） */
 export interface RunDetail {
   run: AgentRun;
   logs: AgentActionLog[];
+}
+
+/* ===== 资产中心 / 情报中心（聚合视图，BIGINT 字段一律 string） ===== */
+
+/** 资产关联事实（GET /api/v1/assets 的 facts 字段，来自 world_facts active 状态） */
+export interface AssetFact {
+  factId: string;
+  predicate: string;
+  objectValue: string;
+  valueType: FactValueType | string;
+  unit: string | null;
+  normalizedValue: string | null;
+  validUntil: string | null;
+}
+
+/** 资产条目：世界实体 + 其关联事实聚合 */
+export interface Asset {
+  id: string;
+  entityType: EntityType | string;
+  name: string;
+  attributes: string;
+  createdAt: string;
+  facts: AssetFact[];
+}
+
+/** 资产汇总（GET /api/v1/assets/summary） */
+export interface AssetSummary {
+  totalAssets: number;
+  byType: Record<string, number>;
+  totalValue: number;
+  valueUnit: string | null;
+  openRiskCount: number;
+}
+
+/** 情报中心汇总（GET /api/v1/intel/summary） */
+export interface IntelSummary {
+  openRiskCount: number;
+  riskByLevel: Record<string, number>;
+  recentEventCount: number;
+  pendingTaskCount: number;
+  recentAgentRunCount: number;
+}
+
+/** 情报流条目类型 */
+export type IntelFeedType = "risk" | "event" | "agent";
+
+/** 情报流条目（风险/事件/Agent 执行的统一动态） */
+export interface IntelFeedItem {
+  type: IntelFeedType | string;
+  refId: string;
+  title: string | null;
+  description: string | null;
+  /** 仅风险条目有值（low/medium/high） */
+  level: RiskLevel | string | null;
+  status: string | null;
+  occurredAt: string | null;
+}
+
+/* ===== 通知中心 / 驾驶舱聚合（体量扩充新增，BIGINT 字段一律 string） ===== */
+
+/** 通知类别 */
+export type NotificationCategory = "risk" | "agent" | "system";
+
+/** 通知条目（GET /api/v1/notifications；readAt 为 null 即未读） */
+export interface NotificationItem {
+  id: string;
+  category: NotificationCategory | string;
+  title: string;
+  content: string | null;
+  refType: string | null;
+  refId: string | null;
+  read: boolean;
+  createdAt: string;
+  readAt: string | null;
+}
+
+/** 驾驶舱聚合统计（GET /api/v1/dashboard/summary） */
+export interface DashboardSummary {
+  entityTotal: number;
+  factTotal: number;
+  eventTotal: number;
+  openRiskTotal: number;
+  taskTotal: number;
+  todoTaskTotal: number;
+  agentRunTotal: number;
+  unreadNotificationTotal: number;
+  riskByLevel: { level: RiskLevel | string; count: number }[];
+  recentEvents: {
+    id: string;
+    title: string;
+    eventType: string;
+    occurredAt: string | null;
+  }[];
+  topRisks: {
+    id: string;
+    level: RiskLevel | string;
+    title: string;
+    ruleCode: string | null;
+    status: string;
+  }[];
+}
+
+/** 世界模型健康度评分（GET /api/v1/dashboard/health-score） */
+export interface HealthScore {
+  score: number;
+  level: "excellent" | "good" | "attention" | "critical" | string;
+  dimensions: {
+    key: string;
+    label: string;
+    score: number;
+    max: number;
+    detail: string;
+  }[];
+}
+
+/** 风险趋势点（GET /api/v1/risks/trend；快照数据，缺失日期补 0） */
+export interface RiskTrendPoint {
+  date: string;
+  openCount: number;
+  highCount: number;
+  mediumCount: number;
+  lowCount: number;
+}
+
+/* ===== 体量扩充第二波：图谱 / 周报 / 导出 ===== */
+
+/** 世界模型图谱节点（GET /api/v1/world/graph；kind ∈ entity|fact|event|risk） */
+export interface WorldGraphNode {
+  id: string;
+  kind: "entity" | "fact" | "event" | "risk" | string;
+  name: string;
+  /** entity 节点为实体类型，其余为节点种类 */
+  category: string;
+  meta: string;
+}
+
+/** 世界模型图谱边（kind ∈ fact_of|event_of|co_source|risk_on） */
+export interface WorldGraphLink {
+  source: string;
+  target: string;
+  kind: "fact_of" | "event_of" | "co_source" | "risk_on" | string;
+  label: string;
+}
+
+/** 世界模型图谱聚合响应 */
+export interface WorldGraphResponse {
+  nodes: WorldGraphNode[];
+  links: WorldGraphLink[];
+}
+
+/** 个人周期报告（GET /api/v1/reports/weekly） */
+export interface WeeklyReport {
+  periodStart: string;
+  periodEnd: string;
+  days: number;
+  newFactCount: number;
+  newEventCount: number;
+  newRiskCount: number;
+  taskCompletedCount: number;
+  agentRunCount: number;
+  notificationCount: number;
+  riskByLevel: { level: RiskLevel | string; count: number }[];
+  dailyTrend: { day: string; facts: number; events: number }[];
+  notableRisks: {
+    id: string;
+    level: RiskLevel | string;
+    title: string;
+    ruleCode: string | null;
+  }[];
 }

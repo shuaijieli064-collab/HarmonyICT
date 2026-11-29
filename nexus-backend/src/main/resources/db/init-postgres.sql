@@ -132,7 +132,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     updated_at  TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT chk_task_status CHECK (status IN ('todo','in_progress','done','cancelled')),
     CONSTRAINT chk_task_priority CHECK (priority IN (0,1,2)),
-    CONSTRAINT chk_task_source CHECK (source_type IN ('manual','risk','agent'))
+    CONSTRAINT chk_task_source CHECK (source_type IN ('manual','risk','agent','extracted'))
 );
 CREATE INDEX IF NOT EXISTS idx_tk_user_status ON tasks (user_id, status);
 CREATE INDEX IF NOT EXISTS idx_tk_user_due ON tasks (user_id, due_date);
@@ -171,3 +171,34 @@ CREATE TABLE IF NOT EXISTS agent_action_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_wal_user_run ON agent_action_logs (user_id, run_id);
 CREATE INDEX IF NOT EXISTS idx_wal_user_level ON agent_action_logs (user_id, level);
+-- 通知表（体量扩充新增）：站内提醒（风险产生 / Agent 动作结果 / 系统公告）；
+-- ref_type + ref_id 指向来源记录，同步逻辑按 (ref_type, ref_id) 幂等
+CREATE TABLE IF NOT EXISTS notifications (
+    id          BIGINT PRIMARY KEY,
+    user_id     BIGINT        NOT NULL REFERENCES users(id),
+    category    VARCHAR(16)   NOT NULL,
+    title       VARCHAR(255)  NOT NULL,
+    content     TEXT,
+    ref_type    VARCHAR(32),
+    ref_id      BIGINT,
+    read_at     TIMESTAMP,
+    created_at  TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_notification_category CHECK (category IN ('risk','agent','system'))
+);
+CREATE INDEX IF NOT EXISTS idx_nt_user_read ON notifications (user_id, read_at);
+CREATE INDEX IF NOT EXISTS idx_nt_user_created ON notifications (user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_nt_ref ON notifications (ref_type, ref_id);
+
+-- 风险趋势快照表（扩展 B 组）：每日记录 open 风险等级分布，(user_id, snapshot_date) 唯一
+CREATE TABLE IF NOT EXISTS risk_snapshots (
+    id            BIGINT PRIMARY KEY,
+    user_id       BIGINT       NOT NULL REFERENCES users(id),
+    snapshot_date DATE         NOT NULL,
+    open_count    INT          NOT NULL DEFAULT 0,
+    high_count    INT          NOT NULL DEFAULT 0,
+    medium_count  INT          NOT NULL DEFAULT 0,
+    low_count     INT          NOT NULL DEFAULT 0,
+    created_at    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_risk_snapshot UNIQUE (user_id, snapshot_date)
+);
+CREATE INDEX IF NOT EXISTS idx_rs_user_date ON risk_snapshots (user_id, snapshot_date);

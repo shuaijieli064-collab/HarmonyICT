@@ -10,6 +10,8 @@ import com.nexus.risk.dto.RiskDetailResponse;
 import com.nexus.risk.dto.RiskResponse;
 import com.nexus.risk.entity.WorldRisk;
 import com.nexus.risk.mapper.WorldRiskMapper;
+import com.nexus.risk.pipeline.RiskAnalysisPipelineService;
+import com.nexus.risk.rule.RiskRuleEngine;
 import com.nexus.risk.service.RiskService;
 import com.nexus.world.dto.FactResponse;
 import com.nexus.world.entity.WorldFact;
@@ -28,10 +30,18 @@ public class RiskServiceImpl implements RiskService {
 
     private final WorldRiskMapper riskMapper;
     private final WorldFactMapper factMapper;
+    private final RiskRuleEngine ruleEngine;
+    private final RiskAnalysisPipelineService analysisPipeline;
+    private final com.nexus.risk.snapshot.RiskSnapshotService snapshotService;
 
-    public RiskServiceImpl(WorldRiskMapper riskMapper, WorldFactMapper factMapper) {
+    public RiskServiceImpl(WorldRiskMapper riskMapper, WorldFactMapper factMapper,
+                           RiskRuleEngine ruleEngine, RiskAnalysisPipelineService analysisPipeline,
+                           com.nexus.risk.snapshot.RiskSnapshotService snapshotService) {
         this.riskMapper = riskMapper;
         this.factMapper = factMapper;
+        this.ruleEngine = ruleEngine;
+        this.analysisPipeline = analysisPipeline;
+        this.snapshotService = snapshotService;
     }
 
     @Override
@@ -96,5 +106,19 @@ public class RiskServiceImpl implements RiskService {
             throw new BizException(ResultCode.RISK_NOT_FOUND);
         }
         return risk;
+    }
+
+    @Override
+    public int scanNow() {
+        // 同步触发两个既有引擎的扫描逻辑（红线不变：风险只由规则产生）
+        int created = ruleEngine.scanNow() + analysisPipeline.scanNow();
+        // 扫描后刷新今日风险快照（趋势图即时可见，同日 upsert 幂等）
+        snapshotService.snapshotAll();
+        return created;
+    }
+
+    @Override
+    public java.util.List<com.nexus.risk.snapshot.RiskSnapshotService.TrendPoint> trend(Long userId, int days) {
+        return snapshotService.trend(userId, days);
     }
 }
