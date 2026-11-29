@@ -2,11 +2,14 @@
 # ============================================================
 # NEXUS 华为云 ECS 部署脚本（成员 A）
 # 用法：
-#   ./nexus-deploy.sh install    首次安装 systemd unit 与 nginx 站点（需 sudo）
-#   ./nexus-deploy.sh upload     上传构建产物：后端 jar + 前端目录到 /opt/nexus
+#   ./nexus-deploy.sh install       首次安装 systemd unit（需 sudo）
+#   ./nexus-deploy.sh upload        上传构建产物：后端 jar + 前端目录到 /opt/nexus
 #   ./nexus-deploy.sh start|stop|restart|status   服务生命周期
-#   ./nexus-deploy.sh health     逐项健康检查（后端 /actuator/health、前端、端口）
+#   ./nexus-deploy.sh health        逐项健康检查（后端 /actuator/health、前端、端口）
+#   ./nexus-deploy.sh enable-nginx  可选：域名备案后启用 nginx 80 同源反代（需 sudo）
 # 约定：
+#   - 演示口径为 EIP:3000/8080 直连，install 不启用 nginx 80；
+#     nginx 仅备案后走同源时由 enable-nginx 显式启用。
 #   - 凭据文件 /etc/nexus/nexus.env（权限 600）由运维在 ECS 上手填，脚本只引用不读取内容
 #   - 本脚本不含任何密钥，执行时不回显环境变量值
 #   - 对应方案：docs/cloud-deployment-plan.md 第 6 节
@@ -28,20 +31,26 @@ need_root() {
 
 install_unit() {
   need_root
-  log "安装 systemd unit 与 nginx 站点"
+  log "安装 systemd unit（演示口径：EIP:3000/8080 直连，不启用 nginx 80）"
   install -d -m 755 "$APP_DIR"
   install -d -m 700 /etc/nexus
   cp "$SCRIPT_DIR/nexus-backend.service" /etc/systemd/system/nexus-backend.service
   cp "$SCRIPT_DIR/nexus-frontend.service" /etc/systemd/system/nexus-frontend.service
-  if [[ -d /etc/nginx/sites-available ]]; then
-    cp "$SCRIPT_DIR/nginx-nexus.conf" /etc/nginx/sites-available/nexus
-    ln -sfn /etc/nginx/sites-available/nexus /etc/nginx/sites-enabled/nexus
-    nginx -t && systemctl reload nginx
-  else
-    log "未检测到 /etc/nginx/sites-available，请手动放置 nginx-nexus.conf 后 reload"
-  fi
   systemctl daemon-reload
   log "unit 安装完成；请先创建 /etc/nexus/nexus.env（权限 600）再 start"
+  log "如需域名备案后走 80/443 同源反代，再显式执行：$0 enable-nginx"
+}
+
+enable_nginx() {
+  need_root
+  log "启用 nginx 80 同源反代（仅域名备案后使用）"
+  if [[ ! -d /etc/nginx/sites-available ]]; then
+    die "未检测到 /etc/nginx/sites-available，请先安装 nginx 或手动放置 nginx-nexus.conf"
+  fi
+  cp "$SCRIPT_DIR/nginx-nexus.conf" /etc/nginx/sites-available/nexus
+  ln -sfn /etc/nginx/sites-available/nexus /etc/nginx/sites-enabled/nexus
+  nginx -t && systemctl reload nginx
+  log "nginx 站点已启用；前端 NEXT_PUBLIC_API_BASE_URL 与 NEXUS_CORS_ORIGINS 需同步改为域名口径"
 }
 
 upload_artifacts() {
@@ -83,7 +92,8 @@ health_check() {
 }
 
 case "${1:-}" in
-  install)  install_unit ;;
+  install)      install_unit ;;
+  enable-nginx) enable_nginx ;;
   upload)   upload_artifacts "${2:-}" "${3:-}" ;;
   start)    systemctl start nexus-backend nexus-frontend && log "已启动" ;;
   stop)     systemctl stop nexus-frontend nexus-backend && log "已停止" ;;

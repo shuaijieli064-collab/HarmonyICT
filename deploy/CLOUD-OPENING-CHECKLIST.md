@@ -1,7 +1,7 @@
-# NEXUS 华为云资源开通 Checklist（等券期间准备）
+# NEXUS 华为云资源开通 Checklist（执行中）
 
-> 用途：第九节分派的「预演 MaaS 操作路径 + 开通步骤与截图位」。
-> 前置：代金券 11-25 发放；区域统一 `cn-north-4`（方案 3.1）；所有真实凭据只填本机 env，不入库不进对话。
+> 用途：第九节分派的「预演 MaaS 操作路径 + 开通步骤与截图位」，代金券已到账，当前处于逐项开通执行阶段。
+> 前置：区域统一 `cn-north-4`（方案 3.1）；所有真实凭据只填本机 env，不入库不进对话。
 > 截图位口径：`docs/evidence/` 由前端线建立命名规范，本清单只列「应留证的动作」，实际文件名按前端线规范落盘，由主控统一归档（第九节主控职责①）。
 
 ## 1. 券到后执行顺序（总览）
@@ -26,6 +26,17 @@
 | 7 | MaaS | 模型广场开通文本模型（GLM/Kimi 等）→ 拿 API Key → **看「API调用」面板确认 v1/v2**（见第 3 节） | `NEXUS_AI_MAAS_BASE_URL/API_KEY/MODEL/COMPLETION_PATH` | 模型开通页 + **API调用面板 URL 全貌** + API Key 创建页 | ☐ |
 | 8 | OCR | 开通通用文字识别；建专用 IAM 用户（最小权限） | `NEXUS_AI_OCR_IAM_ENDPOINT/ENDPOINT/USERNAME/PASSWORD/DOMAIN_NAME/PROJECT_ID` | 服务开通页 + IAM 用户权限页 | ☐ |
 | 9 | IAM AK/SK | 专用于 OBS 的 IAM 用户，最小权限 | `NEXUS_OBS_AK/SK` | IAM 用户列表页 + AK/SK 创建确认页（值不截图） | ☐ |
+
+**截图落点映射**（目录骨架已建于 `docs/evidence/cloud/`，命名遵循 `docs/evidence/README.md`）：
+
+| 资源项 | 归档目录 |
+| --- | --- |
+| 1 CodeArts | `docs/evidence/cloud/codearts/` |
+| 2 ECS + EIP、3 VPC/安全组 | `docs/evidence/cloud/deploy/` |
+| 4 RDS PostgreSQL | `docs/evidence/cloud/rds/` |
+| 5 Redis | `docs/evidence/cloud/redis/` |
+| 6 OBS 桶、9 IAM AK/SK 用户 | `docs/evidence/cloud/obs/` |
+| 7 MaaS、8 OCR | `docs/evidence/cloud/maas/` |
 
 **截图红线**：API Key、AK/SK、密码的「值」一律不截图、不回显；只截创建成功提示与列表页名称。
 
@@ -86,9 +97,12 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 
 ## 5. 当前可勾选的「已完成」
 
-- [x] 6 项云改造代码 + deploy/ 资产（`8f428f3`，87 测试全绿）
+- [x] 6 项云改造代码 + deploy/ 资产（develop `c9eaef1`，后端 158 测试全绿，前端 build/lint/tsc 全过，CI 双 job 全绿）
 - [x] env 字段与方案第 7 节核对（`deploy/ENV-VARIABLE-MAPPING.md`）
 - [x] MaaS v1/v2 判定路径预演（本节第 3 节）
 - [x] 9 项开通步骤与截图位整理（本节第 2 节）
+- [x] 云端证据目录骨架就绪（`docs/evidence/cloud/` 六个产品子目录）
+- [x] 部署脚本演示口径收口：`install` 不启用 nginx 80，备案后由 `enable-nginx` 显式启用
+- [x] 券到前端点复测（2026-11-29）：新版 v2 端点 HTTP 400（路径存在），旧版区域端点本机 000（不可达，需在 ECS 复测）
 - [ ] 券到：9 项资源开通
 - [ ] 券到：真云抽取跑通 + 公网 Demo 链接与截图
