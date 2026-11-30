@@ -74,6 +74,9 @@ public class BudgetRule implements RiskRule {
         }
         String level = ratio >= 1.0 ? "high" : "medium";
         String ruleCode = ratio >= 1.0 ? "BUDGET_OVERSPENT" : "BUDGET_WARNING";
+        if (!context.isEnabled(ruleCode)) {
+            return List.of();
+        }
         long percent = Math.round(ratio * 100);
         String title = "订阅支出占月度预算 " + percent + "%";
         String description = "月度预算 " + format(budget) + "，订阅折合月度支出 "

@@ -34,18 +34,22 @@ public class AssetExpiryRule implements RiskRule {
             if ((!warranty && !subscription) || !context.isActive(fact)) {
                 continue;
             }
+            String ruleKey = warranty ? "WARRANTY_EXPIRY" : "SUBSCRIPTION_EXPIRY";
+            if (!context.isEnabled(ruleKey)) {
+                continue;
+            }
             Optional<Instant> due = context.dueOf(fact);
             if (due.isEmpty()) {
                 continue;
             }
             long days = RiskEvaluationContext.daysUntil(context.analysisAt(), due.get());
-            String level = RiskEvaluationContext.levelForDays(days);
+            String level = context.levelForWindow(ruleKey, days, 30);
             if (level == null) {
                 continue;
             }
             String label = warranty ? "保修" : "订阅";
             String ruleCode = (warranty ? "WARRANTY_EXPIRY_" : "SUBSCRIPTION_EXPIRY_")
-                    + RiskEvaluationContext.ruleSuffix(days);
+                    + context.ruleSuffixFor(ruleKey, days, 30);
             String dueDate = RiskEvaluationContext.formatDate(due.get());
             String title = fact.subjectName() + "：" + label
                     + (days == 0 ? "今天到期" : "将在 " + days + " 天内到期");

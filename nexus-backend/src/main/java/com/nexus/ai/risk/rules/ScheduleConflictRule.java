@@ -27,6 +27,9 @@ public class ScheduleConflictRule implements RiskRule {
 
     @Override
     public List<RiskAnalysisRequest.DetectedRisk> evaluate(RiskEvaluationContext context) {
+        if (!context.isEnabled("SCHEDULE_CONFLICT")) {
+            return List.of();
+        }
         Map<LocalDate, List<EventSnapshot>> byDay = context.events().stream()
                 .filter(event -> event.occurredAt() != null)
                 .collect(Collectors.groupingBy(event -> event.occurredAt().atZone(ZoneOffset.UTC).toLocalDate()));
