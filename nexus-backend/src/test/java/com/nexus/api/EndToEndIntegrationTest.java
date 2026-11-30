@@ -257,12 +257,47 @@ class EndToEndIntegrationTest {
         assertTrue(code != 0, "跨用户读事实历史应失败，实际 code=" + code);
     }
 
-    /** 带 token 的 GET 并解析 Result 信封。 */
+    @Test
+    @Order(9)
+    void step9_dailyBriefingWithCacheAndIsolation() throws Exception {
+        // A 有风险与订阅事实（step2-4 沉淀），简报应返回带 rule_code 的高亮
+        JsonNode briefingA = getJson("/api/v1/briefing?type=daily&refresh=true", tokenA);
+        assertEquals(0, briefingA.path("code").asInt());
+        JsonNode dataA = briefingA.path("data");
+        assertEquals("daily", dataA.path("type").asText());
+        assertFalse(dataA.path("generatedAt").asText().isBlank());
+        assertFalse(dataA.path("summary").asText().isBlank(), "summary 必须有模板文案（降级不白屏）");
+        JsonNode highlights = dataA.path("highlights");
+        assertTrue(highlights.isArray() && highlights.size() >= 1,
+                "A 应至少命中 1 条简报高亮，实际响应：" + dataA);
+        for (JsonNode highlight : highlights) {
+            assertFalse(highlight.path("ruleCode").asText().isBlank(), "每条高亮必须可回指 rule_code");
+            assertFalse(highlight.path("title").asText().isBlank());
+        }
+
+        // 缓存生效：30 分钟内重复请求返回同一份生成时间（不做重算）
+        JsonNode cached = getJson("/api/v1/briefing?type=daily", tokenA);
+        assertEquals(dataA.path("generatedAt").asText(), cached.path("data").path("generatedAt").asText(),
+                "缓存窗口内 generatedAt 应一致");
+
+        // weekly 口径同样可用
+        JsonNode weekly = getJson("/api/v1/briefing?type=weekly", tokenA);
+        assertEquals("weekly", weekly.path("data").path("type").asText());
+
+        // B 无任何数据：简报应为空高亮 + all-clear 文案（隔离兜底）
+        JsonNode briefingB = getJson("/api/v1/briefing?type=daily&refresh=true", tokenB);
+        assertEquals(0, briefingB.path("code").asInt());
+        assertEquals(0, briefingB.path("data").path("highlights").size());
+        assertTrue(briefingB.path("data").path("summary").asText().contains("一切正常"),
+                "B 空数据简报应为 all-clear 文案，实际响应：" + briefingB);
+    }
+
+    /** 带 token 的 GET 并解析 Result 信封（显式 UTF-8 解码，避免中文断言受响应默认编码影响）。 */
     private JsonNode getJson(String url, String token) throws Exception {
         MvcResult result = mockMvc.perform(get(url).header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andReturn();
-        return objectMapper.readTree(result.getResponse().getContentAsString());
+        return objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 
     /** 轮询来源状态至终态（上传触发的 @Async 抽取需等待），返回最后观察到的状态。 */

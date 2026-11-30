@@ -171,6 +171,100 @@ class DecisionSimulationServiceImplTest {
     }
 
     @Test
+    void cancelScenarioFillsQuantifiedComparison() {
+        stubEntityWithSubscriptionFacts(20L);
+        when(riskMapper.selectList(any())).thenReturn(List.of(
+                risk(20L, "SUBSCRIPTION_EXPIRY_7D", "medium"),
+                risk(20L, "BUDGET_OVERSPENT", "high")));
+
+        SimulationResponse response = service.simulate(10L,
+                new SimulationRequest(20L, "cancel"));
+
+        assertEquals(0, new BigDecimal("30.00").compareTo(response.before().monthlyCost()));
+        assertEquals(2, response.before().riskCount());
+        assertEquals(0, BigDecimal.ZERO.compareTo(response.after().monthlyCost()));
+        assertEquals(0, response.after().riskCount());
+        assertEquals(0, new BigDecimal("360.00").compareTo(response.monthlySaving()));
+        assertEquals(2, response.risksRemoved());
+        assertEquals(1, response.timeline().size());
+        assertTrue(response.timeline().get(0).event().contains("退订"));
+    }
+
+    @Test
+    void keepScenarioFillsQuantifiedComparisonWithIntroducedRisk() {
+        stubEntityWithSubscriptionFacts(20L);
+        when(riskMapper.selectList(any())).thenReturn(List.of(
+                risk(20L, "CERT_EXPIRY_30D", "medium"),
+                risk(20L, "DATA_STALENESS_180D", "low")));
+
+        SimulationResponse response = service.simulate(10L,
+                new SimulationRequest(20L, "keep"));
+
+        assertEquals(2, response.before().riskCount());
+        assertEquals(3, response.after().riskCount());
+        assertEquals(0, BigDecimal.ZERO.compareTo(response.monthlySaving()));
+        assertEquals(0, response.risksRemoved());
+        assertEquals(1, response.timeline().size());
+    }
+
+    @Test
+    void delayGoalPausesSpendForThreeMonthsAndIntroducesCoverageGapRisk() {
+        stubEntityWithSubscriptionFacts(20L);
+
+        SimulationResponse response = service.simulate(10L,
+                new SimulationRequest(20L, "delay_goal"));
+
+        assertEquals("delay_goal", response.scenario());
+        assertEquals(12, response.months().size());
+        assertEquals(0, BigDecimal.ZERO.compareTo(response.months().get(0).spend()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(response.months().get(2).spend()));
+        assertEquals(0, new BigDecimal("30.00").compareTo(response.months().get(3).spend()));
+        assertEquals(0, new BigDecimal("90.00").compareTo(response.monthlySaving()));
+        assertEquals(1, response.introducedRisks().size());
+        assertEquals("SIM_DELAY_COVERAGE_GAP", response.introducedRisks().get(0).ruleCode());
+        assertEquals("medium", response.introducedRisks().get(0).level());
+        assertEquals(response.after().riskCount(),
+                response.before().riskCount() + response.introducedRisks().size() - response.risksRemoved());
+        assertEquals(2, response.timeline().size());
+        assertTrue(response.recommendation().contains("90"));
+    }
+
+    @Test
+    void increaseBudgetRaisesLimitAndRemovesBudgetRisks() {
+        when(entityMapper.selectById(20L)).thenReturn(entity(20L));
+        when(factMapper.selectList(any())).thenReturn(List.of(
+                fact("subscription_price", "80.00", "CNY"),
+                fact("budget_limit", "50", "CNY")));
+        when(riskMapper.selectList(any())).thenReturn(List.of(
+                risk(20L, "BUDGET_OVERSPENT", "high"),
+                risk(20L, "CERT_EXPIRY_30D", "medium")));
+
+        SimulationResponse response = service.simulate(10L,
+                new SimulationRequest(20L, "increase_budget"));
+
+        assertEquals("increase_budget", response.scenario());
+        assertEquals(1, response.resolvedRisks().size());
+        assertEquals("BUDGET_OVERSPENT", response.resolvedRisks().get(0).ruleCode());
+        assertEquals(0, BigDecimal.ZERO.compareTo(response.monthlySaving()));
+        assertEquals(1, response.risksRemoved());
+        assertEquals(1, response.before().riskCount() - response.after().riskCount());
+        assertEquals(1, response.timeline().size());
+        assertTrue(response.recommendation().contains("60.00"));
+    }
+
+    @Test
+    void increaseBudgetWithoutBudgetFactIsRejected() {
+        when(entityMapper.selectById(20L)).thenReturn(entity(20L));
+        when(factMapper.selectList(any())).thenReturn(List.of(
+                fact("subscription_price", "30.00", "CNY")));
+
+        BizException exception = assertThrows(BizException.class,
+                () -> service.simulate(10L, new SimulationRequest(20L, "increase_budget")));
+
+        assertTrue(exception.getMessage().contains("budget_limit"));
+    }
+
+    @Test
     void nonRenewalWithinThirtyDaysIntroducesNoRisk() {
         when(entityMapper.selectById(20L)).thenReturn(entity(20L));
         WorldFact farRenewal = fact("subscription_renewal_at",
