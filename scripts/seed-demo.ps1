@@ -35,8 +35,28 @@ $headers = @{ Authorization = "Bearer $($login.data.token)" }
 Write-Step "登录成功"
 
 # 3. 上传演示资料并等待抽取完成
+# 动态化续费日期：演示资料里日期写死会随时间过期（导致 SUBSCRIPTION_EXPIRY 风险不再触发、简报为空），
+# 上传前把资料中的续费日期替换为相对今天 +5 天 / +20 天，保证任意日期运行演示效果一致
+$raw = Get-Content $DemoFile -Raw -Encoding UTF8
+$pattern = '下次续费日期：\d{4}-\d{2}-\d{2}'
+$hits = [regex]::Matches($raw, $pattern)
+$dynamicDates = @(
+    (Get-Date).AddDays(5).ToString("yyyy-MM-dd"),
+    (Get-Date).AddDays(20).ToString("yyyy-MM-dd")
+)
+$idx = 0
+foreach ($hit in $hits) {
+    if ($idx -ge $dynamicDates.Count) { break }
+    # 替换前后长度相同（yyyy-MM-dd），后续匹配索引不受影响
+    $raw = $raw.Remove($hit.Index, $hit.Length).Insert($hit.Index, "下次续费日期：$($dynamicDates[$idx])")
+    $idx++
+}
+$tmpDemo = Join-Path $env:TEMP "nexus-seed-subscription.txt"
+Set-Content -Path $tmpDemo -Value $raw -Encoding UTF8 -NoNewline
+Write-Step "续费日期动态化: $($dynamicDates -join ' / ')"
+
 $upload = Invoke-RestMethod -Uri "$BaseUrl/api/v1/sources/upload" -Method Post -Headers $headers `
-    -Form @{ file = Get-Item $DemoFile }
+    -Form @{ file = Get-Item $tmpDemo }
 Write-Step "上传资料 sourceId=$($upload.data.sourceId)"
 $deadline = (Get-Date).AddSeconds(60)
 do {
@@ -63,7 +83,7 @@ function Invoke-AgentFlow([string]$intent) {
 Write-Step "Agent 链路 1/2：建续费待办"
 Invoke-AgentFlow "云音乐订阅快续费了，帮我建个待办提醒确认续费"
 Write-Step "Agent 链路 2/2：建答辩日程"
-Invoke-AgentFlow "2026年11月30日安排毕业答辩日程"
+Invoke-AgentFlow "$((Get-Date).ToString('yyyy年M月d日'))安排毕业答辩日程"
 
 # 5. 手动触发风险扫描（免等 60s 定时周期）
 $scan = Invoke-RestMethod -Uri "$BaseUrl/api/v1/risks/scan" -Method Post -Headers $headers
