@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { createRun, executeRun, authorizeRun, getRunDetail, listRuns } from "@/services/agent";
+import { createRun, executeRun, authorizeRun, revokeRun, getRunDetail, listRuns } from "@/services/agent";
 import { listTasks } from "@/services/tasks";
 import AuditTimeline from "@/components/agent/audit-timeline";
 import { useIsLoggedIn } from "@/hooks/use-auth";
@@ -24,9 +24,11 @@ const RUN_STATUS_TEXT: Record<string, { label: string; className: string }> = {
 
 const LOG_RESULT_TEXT: Record<AgentActionLog["result"], string> = {
   pending: "待执行",
+  executing: "执行中",
   success: "执行成功",
   failure: "执行失败",
   denied: "已拒绝",
+  reverted: "已撤销",
 };
 
 function formatPayload(payload: string): string {
@@ -61,6 +63,8 @@ export default function RunsPanel() {
   const [notice, setNotice] = useState<string | null>(null);
   /** 确认/授权二次确认：处于确认态的日志 id（对齐答辩脚本的显式授权交互） */
   const [confirmingLogId, setConfirmingLogId] = useState<string | null>(null);
+  /** 撤销二次确认：处于撤销确认态的日志 id（P1-2，任务/事实回退不可自动恢复，需显式确认） */
+  const [revokingLogId, setRevokingLogId] = useState<string | null>(null);
   /** 审计时间线刷新版本号：授权/刷新执行详情后 +1，触发时间线重新拉取分页接口 */
   const [auditRefreshKey, setAuditRefreshKey] = useState(0);
 
@@ -158,6 +162,24 @@ export default function RunsPanel() {
       );
     } catch (err) {
       showError(err, "授权操作失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 撤销已成功执行的动作（P1-2）：任务置 cancelled / 事实走 supersede 链回退，须刷新详情与任务列表 */
+  const onRevoke = async (runId: string, logId: string) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await revokeRun(runId, logId);
+      const [nextDetail, tasks] = await Promise.all([fetchRunDetail(runId), listTasks({ page: 1, pageSize: 20 })]);
+      setDetail(nextDetail);
+      setAuditRefreshKey((key) => key + 1);
+      setNotice(`撤销成功，动作已回退（后端任务总数 ${tasks.total}，列表已同步）`);
+    } catch (err) {
+      showError(err, "撤销操作失败");
     } finally {
       setBusy(false);
     }
@@ -371,6 +393,48 @@ export default function RunsPanel() {
                       )}
                     </div>
                   )}
+                  {log.result === "success" &&
+                    (log.actionType === "create_task" || log.actionType === "update_fact") && (
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        {revokingLogId === log.id ? (
+                          <>
+                            <span className="text-xs text-warning">
+                              {log.actionType === "create_task"
+                                ? "确认撤销？对应任务将被取消"
+                                : "确认撤销？事实将回退到变更前版本（历史保留）"}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRevokingLogId(null);
+                                void onRevoke(detail.run.id, log.id);
+                              }}
+                              disabled={busy}
+                              className="rounded-lg bg-danger px-3 py-1.5 text-xs font-bold text-white disabled:opacity-60"
+                            >
+                              确认撤销
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setRevokingLogId(null)}
+                              disabled={busy}
+                              className="rounded-lg border border-secondary/40 px-3 py-1.5 text-xs text-secondary disabled:opacity-60"
+                            >
+                              取消
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setRevokingLogId(log.id)}
+                            disabled={busy}
+                            className="rounded-lg border border-accent/40 px-3 py-1.5 text-xs text-accent hover:bg-accent/10 disabled:opacity-60"
+                          >
+                            撤销此操作
+                          </button>
+                        )}
+                      </div>
+                    )}
                 </div>
               );
             })

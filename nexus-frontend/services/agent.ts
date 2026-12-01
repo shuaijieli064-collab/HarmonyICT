@@ -50,3 +50,8 @@ export function authorizeRun(
 ) {
   return request<RunDetail>(`/api/v1/agent/runs/${id}/authorize`, { method: "POST", body: input });
 }
+/** 撤销已成功执行的动作（P1-2）：任务置 cancelled / 事实走 supersede 链回退，
+ * 仅 create_task 与 update_fact 支持；调用方须刷新任务列表与 run 详情 */
+export function revokeRun(id: string, logId: string) {
+  return request<RunDetail>(`/api/v1/agent/runs/${id}/revoke`, { method: "POST", body: { logId } });
+}

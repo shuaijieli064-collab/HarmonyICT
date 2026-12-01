@@ -8,10 +8,12 @@ import RiskSummaryCard from "@/components/dashboard/risk-summary-card";
 import AgentTaskCard from "@/components/dashboard/agent-task-card";
 import GoalProgressCard from "@/components/dashboard/goal-progress";
 import TodayActions from "@/components/dashboard/today-actions";
+import BriefingCard from "@/components/dashboard/briefing-card";
 import { listEvents } from "@/services/world";
 import { listRisks } from "@/services/risks";
 import { listRuns } from "@/services/agent";
 import { getDashboardSummary, getHealthScore } from "@/services/dashboard";
+import { getBriefing } from "@/services/briefing";
 import { isLoggedIn } from "@/services/auth";
 import { USE_MOCK_FALLBACK } from "@/lib/constants";
 import { MOCK_ACTIONS, MOCK_GOALS } from "@/mock/dashboard";
@@ -26,6 +28,7 @@ import type {
   StatusMetric,
   WorldEvent,
 } from "@/types";
+import type { BriefingResponse } from "@/services/briefing";
 
 /** 驾驶舱数据区（已切真实接口）：状态指标、近期事件、风险摘要、Agent 任务。
  * 目标进度与今日行动契约暂无对应接口，沿用 Mock（mock/dashboard.ts 已标注）。
@@ -90,6 +93,7 @@ type LoadState =
       risks: RiskItem[];
       runs: AgentTask[];
       health: HealthScore | null;
+      briefing: BriefingResponse | null;
     };
 
 export default function DashboardData() {
@@ -104,16 +108,18 @@ export default function DashboardData() {
       }
       try {
         // 概览指标走聚合接口（一次返回计数与风险分布），事件/风险/Agent 列表仍取各自契约接口；
-        // 健康度独立接口失败不阻塞驾驶舱（降级为 null 隐藏仪表）
-        const [summary, risks, events, runs, healthResult] = await Promise.allSettled([
+        // 健康度/今日简报独立接口失败不阻塞驾驶舱（降级为 null 隐藏对应卡片）
+        const [summary, risks, events, runs, healthResult, briefingResult] = await Promise.allSettled([
           getDashboardSummary(),
           listRisks({ status: "open", page: 1, pageSize: 5 }),
           listEvents({ page: 1, pageSize: 5 }),
           listRuns({ page: 1, pageSize: 3 }),
           getHealthScore(),
+          getBriefing("daily"),
         ]);
         if (summary.status !== "fulfilled") throw summary.reason;
         const health = healthResult.status === "fulfilled" ? healthResult.value : null;
+        const briefing = briefingResult.status === "fulfilled" ? briefingResult.value : null;
         return {
           phase: "ready",
           metrics: toStatusMetric({
@@ -126,6 +132,7 @@ export default function DashboardData() {
           risks: risks.status === "fulfilled" ? risks.value.records.map(toRiskItem) : [],
           runs: runs.status === "fulfilled" ? runs.value.records.map(toAgentTask) : [],
           health,
+          briefing,
         };
       } catch (err) {
         return {
@@ -185,6 +192,11 @@ export default function DashboardData() {
 
   return (
     <>
+      {state.briefing && (
+        <section aria-label="今日简报">
+          <BriefingCard briefing={state.briefing} />
+        </section>
+      )}
       {state.health && (
         <section aria-label="世界模型健康度">
           <HealthGauge health={state.health} />

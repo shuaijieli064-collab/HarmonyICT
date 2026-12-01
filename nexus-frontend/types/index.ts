@@ -215,11 +215,12 @@ export interface AgentRun {
 /** Agent 操作级别（契约 8：L0 只读 / L1 展示 / L2 须授权） */
 export type AgentLogLevel = "L0" | "L1" | "L2";
 
-/** Agent 操作日志结果（后端 DDL chk_log_result） */
-export type AgentLogResult = "pending" | "success" | "failure" | "denied";
+/** Agent 操作日志结果（后端 DDL chk_log_result；P1-2 新增 executing/reverted） */
+export type AgentLogResult = "pending" | "executing" | "success" | "failure" | "denied" | "reverted";
 
 /** Agent 审计摘要（第②线 V3 新增 AgentAuditTrail，随 payload 的 audit 段落库、查询时解析）。
- * 字段以 v3/agent 的 AgentAuditTrail.java 为准，前端不自行造字段、不改 api-spec 主文档。 */
+ * 字段以 v3/agent 的 AgentAuditTrail.java 为准，前端不自行造字段、不改 api-spec 主文档。
+ * P1-2 补撤销留痕：revokedBy/revokedAt 随撤销动作写入 audit 段。 */
 export interface AgentAuditTrail {
   action: string | null;
   authorizedBy: string | null;
@@ -230,6 +231,8 @@ export interface AgentAuditTrail {
   afterValue: string | null;
   failureReason: string | null;
   executionSummary: string | null;
+  revokedBy: string | null;
+  revokedAt: string | null;
 }
 
 /** Agent 操作日志（契约 8；payload 为 JSON 字符串，展示前需 JSON.parse）

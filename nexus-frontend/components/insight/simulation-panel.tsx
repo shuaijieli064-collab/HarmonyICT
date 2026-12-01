@@ -9,6 +9,14 @@ import { useIsLoggedIn } from "@/hooks/use-auth";
 import { CHART_BASE, CHART_COLORS, RISK_LEVEL_MAP } from "@/lib/constants";
 import type { Entity, RiskLevel } from "@/types";
 
+/** 四场景切换配置（P1-1：cancel/keep 原有 + delay_goal/increase_budget 新增） */
+const SCENARIOS: Array<{ value: SimulationScenario; label: string; active: string }> = [
+  { value: "cancel", label: "退订推演", active: "border-success/40 bg-success/15 text-success" },
+  { value: "keep", label: "保留推演", active: "border-warning/40 bg-warning/15 text-warning" },
+  { value: "delay_goal", label: "延后推演", active: "border-primary/40 bg-primary/15 text-primary" },
+  { value: "increase_budget", label: "上调预算", active: "border-accent/40 bg-accent/15 text-accent" },
+];
+
 /** 假设推演（P1）：订阅类实体 12 个月沙盘投影，只读不落库 */
 export default function SimulationPanel() {
   const authed = useIsLoggedIn();
@@ -134,29 +142,21 @@ export default function SimulationPanel() {
             </option>
           ))}
         </select>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setScenario("cancel")}
-            className={`rounded-lg border px-3 py-1.5 text-xs transition-colors ${
-              scenario === "cancel"
-                ? "border-success/40 bg-success/15 text-success"
-                : "border-secondary/10 text-secondary hover:text-content"
-            }`}
-          >
-            退订推演
-          </button>
-          <button
-            type="button"
-            onClick={() => setScenario("keep")}
-            className={`rounded-lg border px-3 py-1.5 text-xs transition-colors ${
-              scenario === "keep"
-                ? "border-warning/40 bg-warning/15 text-warning"
-                : "border-secondary/10 text-secondary hover:text-content"
-            }`}
-          >
-            保留推演
-          </button>
+        <div className="flex flex-wrap gap-2">
+          {SCENARIOS.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              onClick={() => setScenario(item.value)}
+              className={`rounded-lg border px-3 py-1.5 text-xs transition-colors ${
+                scenario === item.value
+                  ? item.active
+                  : "border-secondary/10 text-secondary hover:text-content"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
         <button
           type="button"
@@ -194,10 +194,49 @@ export default function SimulationPanel() {
             <p className="w-full text-sm text-primary">{result.recommendation}</p>
           </div>
 
+          {result.before && result.after && (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-secondary/10 bg-card p-4">
+                <p className="text-xs text-muted">推演前 · 月支出</p>
+                <p className="text-lg font-semibold text-content">{result.before.monthlyCost}</p>
+                <p className="text-xs text-muted">未决风险 {result.before.riskCount} 条</p>
+              </div>
+              <div className="rounded-xl border border-secondary/10 bg-card p-4">
+                <p className="text-xs text-muted">推演后 · 月支出</p>
+                <p className="text-lg font-semibold text-content">{result.after.monthlyCost}</p>
+                <p className="text-xs text-muted">未决风险 {result.after.riskCount} 条</p>
+              </div>
+              <div className="rounded-xl border border-success/20 bg-card p-4">
+                <p className="text-xs text-muted">每月节省</p>
+                <p className="text-lg font-semibold text-success">{result.monthlySaving}</p>
+                <p className="text-xs text-muted">12 个月口径见曲线</p>
+              </div>
+              <div className="rounded-xl border border-secondary/10 bg-card p-4">
+                <p className="text-xs text-muted">可消除风险</p>
+                <p className="text-lg font-semibold text-content">{result.risksRemoved} 条</p>
+                <p className="text-xs text-muted">含预算类与随退订消除</p>
+              </div>
+            </div>
+          )}
+
           <div
             ref={containerRef}
             className="h-64 w-full rounded-xl border border-secondary/10 bg-card p-2"
           />
+
+          {result.timeline && result.timeline.length > 0 && (
+            <div className="rounded-xl border border-secondary/10 bg-card p-4">
+              <h3 className="mb-2 text-sm font-medium text-content">关键动作时间线</h3>
+              <ul className="space-y-1.5">
+                {result.timeline.map((item) => (
+                  <li key={`${item.date}-${item.event}`} className="flex gap-3 text-xs">
+                    <span className="shrink-0 font-mono text-muted">{item.date}</span>
+                    <span className="text-secondary">{item.event}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {(result.resolvedRisks.length > 0 || result.introducedRisks.length > 0) && (
             <div className="grid gap-4 md:grid-cols-2">
