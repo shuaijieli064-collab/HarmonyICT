@@ -13,12 +13,14 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -100,4 +102,36 @@ class RiskRuleConfigServiceTest {
         verify(mapper, times(1)).selectList(any());
     }
 
+    @Test
+    void redisHitServesConfigWithoutHittingDb() throws Exception {
+        // Redis 存有另一实例直算后双写的配置：CERT_EXPIRY 关闭、窗口 7 天
+        Map<String, RiskRuleConfigService.RuleConfig> remote = Map.of(
+                "CERT_EXPIRY", new RiskRuleConfigService.RuleConfig("CERT_EXPIRY", false, 7));
+        when(redisStore.get("risk-rule-config:all"))
+                .thenReturn(new ObjectMapper().writeValueAsString(remote));
+
+        assertFalse(service.isEnabled("CERT_EXPIRY"));
+        assertEquals(7, service.get("CERT_EXPIRY").thresholdOr(30));
+        verify(mapper, never()).selectList(any());
+    }
+
+    @Test
+    void redisDeserializationFailureFallsBackToDb() {
+        when(redisStore.get("risk-rule-config:all")).thenReturn("{not-valid-json");
+        when(mapper.selectList(any())).thenReturn(List.of(config("CERT_EXPIRY", true, 7)));
+
+        assertTrue(service.isEnabled("CERT_EXPIRY"));
+        verify(mapper).selectList(any());
+    }
+
+    @Test
+    void computedConfigIsWrittenThroughToRedis() {
+        when(mapper.selectList(any())).thenReturn(List.of(config("CERT_EXPIRY", true, 7)));
+
+        service.loadAll();
+
+        // 直算结果双写 Redis（跨实例共享口径），失败静默不影响主流程
+        verify(redisStore).put(org.mockito.ArgumentMatchers.eq("risk-rule-config:all"),
+                org.mockito.ArgumentMatchers.contains("CERT_EXPIRY"), any());
+    }
 }
