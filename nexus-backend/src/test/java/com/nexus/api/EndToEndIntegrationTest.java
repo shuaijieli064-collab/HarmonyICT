@@ -292,6 +292,61 @@ class EndToEndIntegrationTest {
                 "B 空数据简报应为 all-clear 文案，实际响应：" + briefingB);
     }
 
+    @Test
+    @Order(10)
+    void step10_agentAuthorizeExecuteAndRevoke() throws Exception {
+        // 1. 发起建待办意图（编排器产出 create_task 动作，local mock 模式）
+        JsonNode created = postJsonAuth("/api/v1/agent/runs", tokenA,
+                "{\"intent\":\"云音乐订阅快续费了，帮我建个待办提醒确认续费\",\"triggerType\":\"manual\"}");
+        assertEquals(0, created.path("code").asInt());
+        long runId = created.path("data").path("id").asLong();
+
+        // 2. 轮询等待异步编排落库 create_task 待授权动作
+        long logId = -1;
+        for (int attempt = 0; attempt < 50 && logId < 0; attempt++) {
+            JsonNode detail = getJson("/api/v1/agent/runs/" + runId, tokenA);
+            for (JsonNode logNode : detail.path("data").path("logs")) {
+                if ("create_task".equals(logNode.path("actionType").asText())
+                        && "pending".equals(logNode.path("result").asText())) {
+                    logId = logNode.path("id").asLong();
+                    break;
+                }
+            }
+            if (logId < 0) {
+                Thread.sleep(100);
+            }
+        }
+        assertTrue(logId > 0, "编排应产出 create_task 待授权动作");
+
+        // 3. 授权即执行：success + targetId 回填
+        JsonNode authorized = postJsonAuth("/api/v1/agent/runs/" + runId + "/authorize", tokenA,
+                "{\"logIds\":[" + logId + "],\"approve\":true}");
+        assertEquals(0, authorized.path("code").asInt());
+        long taskId = -1;
+        for (JsonNode logNode : authorized.path("data").path("logs")) {
+            if (logNode.path("id").asLong() == logId) {
+                assertEquals("success", logNode.path("result").asText(), "授权后应立即执行成功");
+                taskId = logNode.path("targetId").asLong();
+            }
+        }
+        assertTrue(taskId > 0, "执行成功后应回填目标任务 id");
+
+        // 4. 任务真实创建且来源可审计
+        JsonNode task = getJson("/api/v1/tasks/" + taskId, tokenA);
+        assertEquals(0, task.path("code").asInt());
+        assertEquals("agent", task.path("data").path("sourceType").asText(), "Agent 派生任务应标记来源");
+
+        // 5. 撤销：任务回到执行前状态（cancelled），动作日志置 reverted；重复撤销必须拒绝
+        JsonNode revoked = postJsonAuth("/api/v1/agent/runs/" + runId + "/revoke", tokenA,
+                "{\"logId\":" + logId + "}");
+        assertEquals(0, revoked.path("code").asInt());
+        JsonNode taskAfter = getJson("/api/v1/tasks/" + taskId, tokenA);
+        assertEquals("cancelled", taskAfter.path("data").path("status").asText(), "撤销后任务应被取消");
+        JsonNode revokedAgain = postJsonAuth("/api/v1/agent/runs/" + runId + "/revoke", tokenA,
+                "{\"logId\":" + logId + "}");
+        assertTrue(revokedAgain.path("code").asInt() != 0, "已撤销的动作再次撤销必须被拒绝");
+    }
+
     /** 带 token 的 GET 并解析 Result 信封（显式 UTF-8 解码，避免中文断言受响应默认编码影响）。 */
     private JsonNode getJson(String url, String token) throws Exception {
         MvcResult result = mockMvc.perform(get(url).header("Authorization", "Bearer " + token))
