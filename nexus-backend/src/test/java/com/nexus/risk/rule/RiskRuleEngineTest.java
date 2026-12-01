@@ -1,6 +1,8 @@
 package com.nexus.risk.rule;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexus.common.cache.JsonRedisStore;
 import com.nexus.risk.config.RiskRuleConfigService;
 import com.nexus.risk.entity.RiskRuleConfig;
 import com.nexus.risk.entity.WorldRisk;
@@ -49,13 +51,16 @@ class RiskRuleEngineTest {
     @Mock
     private RiskRuleConfigMapper ruleConfigMapper;
 
+    @Mock
+    private com.nexus.common.cache.JsonRedisStore redisStore;
+
     private RiskRuleEngine engine;
 
     @BeforeEach
     void setUp() {
-        // 配置表为空时服务走代码默认值兜底（全部启用 + 30/180 天窗口）
+        // 配置表为空时服务走代码默认值兜底（全部启用 + 30/180 天窗口）；Redis mock 降级返回 null（走内存/直算路径）
         engine = new RiskRuleEngine(factMapper, riskMapper, riskFactMapper,
-                new RiskRuleConfigService(ruleConfigMapper));
+                new RiskRuleConfigService(ruleConfigMapper, redisStore, new ObjectMapper()));
         doAnswer(invocation -> {
             invocation.getArgument(0, WorldRisk.class).setId(8001L);
             return 1;

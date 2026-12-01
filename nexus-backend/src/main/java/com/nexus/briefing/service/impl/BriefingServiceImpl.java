@@ -1,10 +1,12 @@
 package com.nexus.briefing.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexus.briefing.dto.BriefingEvidence;
 import com.nexus.briefing.dto.BriefingHighlight;
 import com.nexus.briefing.dto.BriefingResponse;
 import com.nexus.briefing.service.BriefingService;
+import com.nexus.common.cache.JsonRedisStore;
 import com.nexus.common.cache.TtlCache;
 import com.nexus.common.exception.BizException;
 import com.nexus.common.result.ResultCode;
@@ -16,8 +18,11 @@ import com.nexus.task.entity.Task;
 import com.nexus.task.mapper.TaskMapper;
 import com.nexus.world.entity.WorldFact;
 import com.nexus.world.mapper.WorldFactMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -31,14 +36,19 @@ import java.util.Set;
  * 简报聚合实现：数据全部来自规则命中（world_risks）、任务截止（tasks）、
  * 即将到期事实（world_facts.valid_until），模板生成 summary。
  * 结论一律带 rule_code 回指；MaaS 语言组织（成员 B）后续在模板层替换，结论不经过模型。
- * 缓存：TTL 30 分钟（与冲刺方案口径一致），refresh=true 强制重算。
+ * 缓存两级：内存 TtlCache（30 分钟，最快路径）→ Redis（D10 收口，跨实例共享）→ 直算；
+ * refresh=true 强制重算（内存与 Redis 同步失效）。Redis 不可用时静默降级内存。
  */
 @Service
 public class BriefingServiceImpl implements BriefingService {
 
+    private static final Logger log = LoggerFactory.getLogger(BriefingServiceImpl.class);
+
     private static final int HIGHLIGHT_LIMIT = 5;
     private static final List<String> LEVEL_ORDER = List.of("high", "medium", "low");
     private static final String CACHE_KEY_PREFIX = "briefing:";
+    private static final Duration CACHE_TTL = Duration.ofMinutes(30);
+    private static final String REDIS_KEY_PREFIX = "briefing:";
     private static final String RULE_SUBSCRIPTION_EXPIRY = "SUBSCRIPTION_EXPIRY_7D";
     private static final String RULE_WARRANTY_EXPIRY = "WARRANTY_EXPIRY_30D";
 
@@ -47,15 +57,20 @@ public class BriefingServiceImpl implements BriefingService {
     private final WorldFactMapper factMapper;
     private final TaskMapper taskMapper;
     private final TtlCache<BriefingResponse> cache;
+    private final JsonRedisStore redisStore;
+    private final ObjectMapper objectMapper;
 
     public BriefingServiceImpl(WorldRiskMapper riskMapper, WorldRiskFactMapper riskFactMapper,
                                WorldFactMapper factMapper, TaskMapper taskMapper,
-                               TtlCache<BriefingResponse> cache) {
+                               TtlCache<BriefingResponse> cache, JsonRedisStore redisStore,
+                               ObjectMapper objectMapper) {
         this.riskMapper = riskMapper;
         this.riskFactMapper = riskFactMapper;
         this.factMapper = factMapper;
         this.taskMapper = taskMapper;
         this.cache = cache;
+        this.redisStore = redisStore;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -64,16 +79,48 @@ public class BriefingServiceImpl implements BriefingService {
             throw new BizException(ResultCode.PARAM_INVALID, "type 仅支持 daily 或 weekly");
         }
         String key = CACHE_KEY_PREFIX + userId + ":" + type;
+        String redisKey = REDIS_KEY_PREFIX + userId + ":" + type;
         if (!refresh) {
             BriefingResponse cached = cache.get(key);
             if (cached != null) {
                 return cached;
             }
+            BriefingResponse fromRedis = readFromRedis(redisKey);
+            if (fromRedis != null) {
+                // Redis 命中回填内存层（跨实例共享与最快路径兼顾）
+                cache.put(key, fromRedis);
+                return fromRedis;
+            }
         }
         cache.evict(key);
+        redisStore.evict(redisKey);
         BriefingResponse response = compose(userId, type);
         cache.put(key, response);
+        writeThrough(redisKey, response);
         return response;
+    }
+
+    /** Redis 中层：命中反序列化；未命中/不可用/解析失败返回 null 触发重算 */
+    private BriefingResponse readFromRedis(String redisKey) {
+        String json = redisStore.get(redisKey);
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(json, BriefingResponse.class);
+        } catch (Exception e) {
+            log.warn("Redis 简报反序列化失败，降级重算: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /** 重算结果双写 Redis（失败静默，内存层已兜底） */
+    private void writeThrough(String redisKey, BriefingResponse response) {
+        try {
+            redisStore.put(redisKey, objectMapper.writeValueAsString(response), CACHE_TTL);
+        } catch (Exception e) {
+            log.debug("简报 Redis 双写失败（内存层兜底）: {}", e.getMessage());
+        }
     }
 
     private BriefingResponse compose(Long userId, String type) {

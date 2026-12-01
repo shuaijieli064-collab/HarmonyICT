@@ -1,5 +1,7 @@
 package com.nexus.risk.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexus.common.cache.JsonRedisStore;
 import com.nexus.risk.entity.RiskRuleConfig;
 import com.nexus.risk.mapper.RiskRuleConfigMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,11 +31,14 @@ class RiskRuleConfigServiceTest {
     @Mock
     private RiskRuleConfigMapper mapper;
 
+    @Mock
+    private com.nexus.common.cache.JsonRedisStore redisStore;
+
     private RiskRuleConfigService service;
 
     @BeforeEach
     void setUp() {
-        service = new RiskRuleConfigService(mapper);
+        service = new RiskRuleConfigService(mapper, redisStore, new ObjectMapper());
     }
 
     private RiskRuleConfig config(String ruleKey, boolean enabled, Integer thresholdDays) {

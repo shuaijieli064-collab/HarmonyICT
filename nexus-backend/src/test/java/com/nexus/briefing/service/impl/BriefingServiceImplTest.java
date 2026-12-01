@@ -1,6 +1,8 @@
 package com.nexus.briefing.service.impl;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexus.briefing.dto.BriefingResponse;
+import com.nexus.common.cache.JsonRedisStore;
 import com.nexus.common.cache.TtlCache;
 import com.nexus.common.exception.BizException;
 import com.nexus.risk.entity.WorldRisk;
@@ -48,12 +50,16 @@ class BriefingServiceImplTest {
     private WorldFactMapper factMapper;
     @Mock
     private TaskMapper taskMapper;
+    @Mock
+    private JsonRedisStore redisStore;
 
     private BriefingServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new BriefingServiceImpl(riskMapper, riskFactMapper, factMapper, taskMapper, new TtlCache<>());
+        // Redis mock 默认 get 返回 null（降级直算路径）；命中/双写行为由 Redis 专项用例验证
+        service = new BriefingServiceImpl(riskMapper, riskFactMapper, factMapper, taskMapper,
+                new TtlCache<>(), redisStore, new ObjectMapper());
     }
 
     private WorldRisk risk(Long id, Long entityId, String ruleCode, String level, String status) {
