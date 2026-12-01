@@ -164,6 +164,15 @@ public class AgentRunServiceImpl implements AgentRunService {
         return selfProxy.get(userId, id);
     }
 
+    @Override
+    @Transactional
+    public RunDetailResponse revoke(Long userId, Long id, com.nexus.agent.dto.RevokeRequest request) {
+        requireRun(userId, id);
+        // 归属与状态校验在执行器内完成（越权/非 success 一律拒绝），撤销后动作置 reverted
+        actionExecutor.revert(userId, id, request.logId());
+        return selfProxy.get(userId, id);
+    }
+
     private AgentRun requireRun(Long userId, Long id) {
         AgentRun run = runMapper.selectOne(new LambdaQueryWrapper<AgentRun>()
                 .eq(AgentRun::getId, id)

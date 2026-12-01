@@ -181,7 +181,7 @@ CREATE TABLE IF NOT EXISTS agent_action_logs (
     created_at  TIMESTAMP     NOT NULL,
     updated_at  TIMESTAMP     NOT NULL,
     CONSTRAINT chk_log_level CHECK (level IN ('L0','L1','L2')),
-    CONSTRAINT chk_log_result CHECK (result IN ('pending','success','failure','denied'))
+    CONSTRAINT chk_log_result CHECK (result IN ('pending','executing','success','failure','denied','reverted'))
 );
 CREATE INDEX IF NOT EXISTS idx_wal_user_run ON agent_action_logs (user_id, run_id);
 CREATE INDEX IF NOT EXISTS idx_wal_user_level ON agent_action_logs (user_id, level);

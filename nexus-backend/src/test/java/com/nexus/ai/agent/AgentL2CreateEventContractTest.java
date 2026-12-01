@@ -26,6 +26,7 @@ import com.nexus.task.service.TaskService;
 import com.nexus.world.dto.EventCreateRequest;
 import com.nexus.world.dto.EventResponse;
 import com.nexus.world.service.WorldEventService;
+import com.nexus.world.mapper.WorldFactMapper;
 import com.nexus.world.service.WorldFactService;
 
 /**
@@ -73,12 +74,13 @@ class AgentL2CreateEventContractTest {
         WorldFactService factService = mock(WorldFactService.class);
         WorldEventService eventService = mock(WorldEventService.class);
         when(logMapper.selectList(any())).thenReturn(List.of(actionLog));
+        when(logMapper.update(any(), any())).thenReturn(1);
         when(eventService.create(eq(USER_ID), any(EventCreateRequest.class)))
                 .thenReturn(new EventResponse(501L, null, "other", "日程", null,
                         Instant.parse("2026-11-25T00:00:00Z"), null, Instant.now(), Instant.now()));
 
         AgentActionExecutor executor = new AgentActionExecutor(
-                logMapper, taskService, factService, eventService, new ObjectMapper());
+                logMapper, taskService, factService, mock(WorldFactMapper.class), eventService, new ObjectMapper());
 
         int executed = executor.executeAuthorized(USER_ID, RUN_ID);
 
@@ -109,9 +111,10 @@ class AgentL2CreateEventContractTest {
         WorldFactService factService = mock(WorldFactService.class);
         WorldEventService eventService = mock(WorldEventService.class);
         when(logMapper.selectList(any())).thenReturn(List.of(actionLog));
+        when(logMapper.update(any(), any())).thenReturn(1);
 
         AgentActionExecutor executor = new AgentActionExecutor(
-                logMapper, taskService, factService, eventService, new ObjectMapper());
+                logMapper, taskService, factService, mock(WorldFactMapper.class), eventService, new ObjectMapper());
 
         assertEquals(0, executor.executeAuthorized(USER_ID, RUN_ID));
         assertEquals("failure", actionLog.getResult());

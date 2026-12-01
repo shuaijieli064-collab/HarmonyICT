@@ -1,6 +1,7 @@
 package com.nexus.agent.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexus.agent.entity.AgentActionLog;
@@ -15,6 +16,8 @@ import com.nexus.world.dto.EventCreateRequest;
 import com.nexus.world.dto.EventResponse;
 import com.nexus.world.dto.FactResponse;
 import com.nexus.world.dto.FactUpdateRequest;
+import com.nexus.world.entity.WorldFact;
+import com.nexus.world.mapper.WorldFactMapper;
 import com.nexus.world.service.WorldEventService;
 import com.nexus.world.service.WorldFactService;
 import org.slf4j.Logger;
@@ -32,6 +35,11 @@ import java.util.Map;
  * 解决 B review 反馈的缺口：authorize(approve=true) 之后只改状态不真正执行，pending 动作永久挂起。
  * 现在授权后立即逐条执行：create_task 真实落库任务、update_fact 走事实链式失效，单条失败标 failure 不影响其他动作。
  * 未登记的 actionType 保持 pending（不臆造语义），待登记执行逻辑。
+ *
+ * P1-2 Agent 闭环：
+ * - 执行幂等：先以原子条件更新（pending → executing）抢占，并发双击授权时第二请求抢占失败直接跳过，不产生重复任务；
+ * - before/after 审计：update_fact 执行前后值写入 payload.audit，操作人随 authorizedBy/revokedBy 落库；
+ * - 撤销：revert 把任务/事实回退到执行前状态，动作日志置 reverted，历史链保留可追溯。
  */
 @Component
 public class AgentActionExecutor {
@@ -41,21 +49,24 @@ public class AgentActionExecutor {
     private final AgentActionLogMapper logMapper;
     private final TaskService taskService;
     private final WorldFactService factService;
+    private final WorldFactMapper factMapper;
     private final WorldEventService eventService;
     private final ObjectMapper objectMapper;
 
     public AgentActionExecutor(AgentActionLogMapper logMapper, TaskService taskService,
-                               WorldFactService factService, WorldEventService eventService,
-                               ObjectMapper objectMapper) {
+                               WorldFactService factService, WorldFactMapper factMapper,
+                               WorldEventService eventService, ObjectMapper objectMapper) {
         this.logMapper = logMapper;
         this.taskService = taskService;
         this.factService = factService;
+        this.factMapper = factMapper;
         this.eventService = eventService;
         this.objectMapper = objectMapper;
     }
 
     /**
      * 执行指定 run 下已授权（authorized=true）且待执行的（result=pending）动作。
+     * 每条动作执行前先原子抢占（pending → executing）：同一动作并发触发只会成功一次。
      *
      * @return 实际执行成功数
      */
@@ -68,6 +79,16 @@ public class AgentActionExecutor {
                 .eq(AgentActionLog::getResult, "pending"));
         int success = 0;
         for (AgentActionLog actionLog : pending) {
+            // 原子抢占：仅 pending 可执行；并发授权请求中抢不到的跳过（幂等键口径）
+            int claimed = logMapper.update(null, new LambdaUpdateWrapper<AgentActionLog>()
+                    .eq(AgentActionLog::getId, actionLog.getId())
+                    .eq(AgentActionLog::getResult, "pending")
+                    .set(AgentActionLog::getResult, "executing")
+                    .set(AgentActionLog::getUpdatedAt, Instant.now()));
+            if (claimed != 1) {
+                continue;
+            }
+            actionLog.setResult("executing");
             try {
                 executeOne(userId, actionLog);
                 success++;
@@ -104,8 +125,13 @@ public class AgentActionExecutor {
             }
             case "update_fact" -> {
                 Long factId = requireLong(payload, "factId");
+                // before/after 审计（P1-2）：执行前后值落 payload.audit，供审计轨迹展示
+                FactResponse before = factService.get(userId, factId);
                 FactResponse fact = factService.update(userId, factId,
                         new FactUpdateRequest(requireString(payload, "objectValue")));
+                actionLog.setPayload(AgentAuditSupport.write(actionLog.getPayload(), Map.of(
+                        "beforeValue", before == null || before.objectValue() == null ? "" : before.objectValue(),
+                        "afterValue", fact.objectValue() == null ? "" : fact.objectValue())));
                 actionLog.setTargetType("fact");
                 actionLog.setTargetId(fact.id());
                 markResult(actionLog, "success");
@@ -119,9 +145,69 @@ public class AgentActionExecutor {
                 log.info("Agent 动作 create_event 执行成功: runId={}, eventId={}",
                         actionLog.getRunId(), event.id());
             }
-            default -> // 未登记类型不臆造执行语义，保持 pending 等待登记
+            default -> {
+                // 未登记类型不臆造执行语义：回退抢占状态，继续等待登记
                 log.debug("未登记的 Agent 动作类型，保持 pending: {}", actionLog.getActionType());
+                logMapper.update(null, new LambdaUpdateWrapper<AgentActionLog>()
+                        .eq(AgentActionLog::getId, actionLog.getId())
+                        .eq(AgentActionLog::getResult, "executing")
+                        .set(AgentActionLog::getResult, "pending")
+                        .set(AgentActionLog::getUpdatedAt, Instant.now()));
+                actionLog.setResult("pending");
+            }
         }
+    }
+
+    /**
+     * 撤销已成功执行的动作（P1-2）：任务/事实回到执行前状态，动作日志置 reverted。
+     * 仅 result=success 可撤销；撤销人随 revokedBy 落 audit；事实回退保留 supersede 历史链（可追溯）。
+     */
+    @Transactional
+    public void revert(Long userId, Long runId, Long logId) {
+        AgentActionLog actionLog = logMapper.selectById(logId);
+        if (actionLog == null || !userId.equals(actionLog.getUserId()) || !runId.equals(actionLog.getRunId())) {
+            throw new BizException(ResultCode.AGENT_PERMISSION_DENIED, "撤销目标不属于该执行或当前用户");
+        }
+        if (!"success".equals(actionLog.getResult())) {
+            throw new BizException(ResultCode.PARAM_INVALID, "仅成功执行的动作可撤销");
+        }
+        switch (actionLog.getActionType() == null ? "" : actionLog.getActionType()) {
+            case "create_task" -> {
+                if (actionLog.getTargetId() == null) {
+                    throw new BizException(ResultCode.PARAM_INVALID, "动作缺少目标任务 id，无法撤销");
+                }
+                taskService.changeStatus(userId, actionLog.getTargetId(), "cancelled");
+                log.info("Agent 动作撤销成功: runId={}, logId={}, task {} 已取消",
+                        runId, logId, actionLog.getTargetId());
+            }
+            case "update_fact" -> {
+                Map<String, Object> payload = parsePayload(actionLog.getPayload());
+                Long oldFactId = requireLong(payload, "factId");
+                WorldFact next = factMapper.selectById(actionLog.getTargetId());
+                WorldFact old = factMapper.selectById(oldFactId);
+                if (next == null || old == null) {
+                    throw new BizException(ResultCode.PARAM_INVALID, "事实版本链不完整，无法撤销");
+                }
+                Instant now = Instant.now();
+                // 回退 supersede 链：新事实封口、旧事实复活；两行历史均保留（红线：不破坏可追溯性）
+                next.setStatus("superseded");
+                next.setValidUntil(now);
+                next.setUpdatedAt(now);
+                old.setStatus("active");
+                old.setValidUntil(null);
+                old.setUpdatedAt(now);
+                factMapper.updateById(next);
+                factMapper.updateById(old);
+                log.info("Agent 动作撤销成功: runId={}, logId={}, 事实回退 {} → {}",
+                        runId, logId, next.getId(), old.getId());
+            }
+            default -> throw new BizException(ResultCode.PARAM_INVALID,
+                    "该动作类型暂不支持撤销: " + actionLog.getActionType());
+        }
+        actionLog.setPayload(AgentAuditSupport.write(actionLog.getPayload(), Map.of(
+                "revokedAt", Instant.now().toString(),
+                "revokedBy", String.valueOf(userId))));
+        markResult(actionLog, "reverted");
     }
 
     private EventCreateRequest toEventRequest(Map<String, Object> payload) {

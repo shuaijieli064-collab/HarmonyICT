@@ -37,4 +37,10 @@ public interface AgentRunService {
      * 校验日志归属当前用户与该 run。
      */
     RunDetailResponse authorize(Long userId, Long id, RunAuthorizeRequest request);
+
+    /**
+     * 撤销已成功执行的动作（P1-2）：任务/事实回到执行前状态，动作日志置 reverted。
+     * 仅 result=success 可撤销；create_event 无软删能力暂不支持（返回参数错误）。
+     */
+    RunDetailResponse revoke(Long userId, Long id, com.nexus.agent.dto.RevokeRequest request);
 }
