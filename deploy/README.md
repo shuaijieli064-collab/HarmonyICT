@@ -14,6 +14,7 @@
 | `nexus.env.template` | ECS 凭据模板（只含占位符，复制到 `/etc/nexus/nexus.env` 后填真实值） |
 | `HEALTH-CHECK.md` | 16 项逐服务健康检查命令、演示前自检清单（T-30/T-20/T-10/T-0）、常见故障速查（W-2） |
 | `OBS-LIFECYCLE.md` + `obs-lifecycle.json` | OBS 桶生命周期策略方案：30 天转低频 + 清理碎片；控制台 / obsutil 两种下发方式；与预签名下载的衔接（W-1） |
+| `COST-CONTROL.md` | 云资源启停与成本控制：D0/D1/D2 三档运行模式、逐资源停机口径（哪些关机照收）、五个计费坑；**附录 A 为 D1 逐步停机操作单**（可直接照做） |
 
 ## 2. 首次部署步骤（在 ECS 上，Ubuntu/CentOS）
 
