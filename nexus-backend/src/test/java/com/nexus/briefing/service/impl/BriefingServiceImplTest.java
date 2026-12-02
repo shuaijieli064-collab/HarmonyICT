@@ -1,6 +1,8 @@
 package com.nexus.briefing.service.impl;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexus.briefing.dto.BriefingResponse;
+import com.nexus.common.cache.JsonRedisStore;
 import com.nexus.common.cache.TtlCache;
 import com.nexus.common.exception.BizException;
 import com.nexus.risk.entity.WorldRisk;
@@ -48,12 +50,17 @@ class BriefingServiceImplTest {
     private WorldFactMapper factMapper;
     @Mock
     private TaskMapper taskMapper;
+    @Mock
+    private JsonRedisStore redisStore;
 
+    private final ObjectMapper objectMapper = new ObjectMapper();
     private BriefingServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new BriefingServiceImpl(riskMapper, riskFactMapper, factMapper, taskMapper, new TtlCache<>());
+        // Redis mock 默认 get 返回 null（降级直算路径）；命中/双写行为由 Redis 专项用例验证
+        service = new BriefingServiceImpl(riskMapper, riskFactMapper, factMapper, taskMapper,
+                new TtlCache<>(), redisStore, objectMapper);
     }
 
     private WorldRisk risk(Long id, Long entityId, String ruleCode, String level, String status) {
@@ -234,5 +241,38 @@ class BriefingServiceImplTest {
         assertEquals(2, response.highlights().size());
         // high 级别排在前面
         assertEquals("CERT_EXPIRY_30D", response.highlights().get(0).ruleCode());
+    }
+
+    @Test
+    void redisHitRefillsMemoryAndSkipsRecompute() throws Exception {
+        // Redis 存有其他实例计算的简报：内存 miss → Redis 命中 → 返回且不重算
+        BriefingResponse remote = new BriefingResponse("daily", "2026-12-01T08:00:00Z",
+                "远程实例计算的简报", List.of());
+        when(redisStore.get("briefing:10:daily")).thenReturn(objectMapper.writeValueAsString(remote));
+
+        BriefingResponse first = service.briefing(10L, "daily", false);
+
+        assertEquals("远程实例计算的简报", first.summary());
+        verify(riskMapper, never()).selectList(any());
+
+        // 第二次调用走内存层命中，Redis 只被读一次
+        service.briefing(10L, "daily", false);
+        verify(redisStore, times(1)).get("briefing:10:daily");
+    }
+
+    @Test
+    void refreshEvictsBothCacheLayersAndRewritesRedis() throws Exception {
+        when(riskMapper.selectList(any())).thenReturn(List.of(
+                risk(900L, 20L, "CERT_EXPIRY_30D", "high", "open")));
+        when(riskFactMapper.selectList(any())).thenReturn(List.of());
+        when(taskMapper.selectList(any())).thenReturn(List.of());
+        when(factMapper.selectList(any())).thenReturn(List.of());
+
+        service.briefing(10L, "daily", true);
+
+        // refresh 强制重算：内存与 Redis 同步失效后重算，结果双写 Redis
+        verify(redisStore).evict("briefing:10:daily");
+        verify(redisStore).put(org.mockito.ArgumentMatchers.eq("briefing:10:daily"),
+                org.mockito.ArgumentMatchers.contains("CERT_EXPIRY_30D"), any());
     }
 }

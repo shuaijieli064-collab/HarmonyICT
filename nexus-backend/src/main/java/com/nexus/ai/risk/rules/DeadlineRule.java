@@ -27,7 +27,8 @@ public class DeadlineRule implements RiskRule {
     public List<RiskAnalysisRequest.DetectedRisk> evaluate(RiskEvaluationContext context) {
         List<RiskAnalysisRequest.DetectedRisk> risks = new ArrayList<>();
         for (FactSnapshot fact : context.facts()) {
-            if (!PREDICATES.contains(fact.predicate()) || !context.isActive(fact)) {
+            if (!PREDICATES.contains(fact.predicate()) || !context.isActive(fact)
+                    || !context.isEnabled("DEADLINE")) {
                 continue;
             }
             Optional<Instant> due = context.dueOf(fact);
@@ -35,7 +36,7 @@ public class DeadlineRule implements RiskRule {
                 continue;
             }
             long days = RiskEvaluationContext.daysUntil(context.analysisAt(), due.get());
-            String level = RiskEvaluationContext.levelForDays(days);
+            String level = context.levelForWindow("DEADLINE", days, 30);
             if (level == null) {
                 continue;
             }
@@ -45,7 +46,7 @@ public class DeadlineRule implements RiskRule {
             String description = "事实「" + label + "」=" + fact.objectValue()
                     + "，到期日 " + dueDate + "，距分析基准时间剩余 " + days + " 天。";
             risks.add(new RiskAnalysisRequest.DetectedRisk(
-                    "contract_deadline", level, "DEADLINE_" + RiskEvaluationContext.ruleSuffix(days),
+                    "contract_deadline", level, "DEADLINE_" + context.ruleSuffixFor("DEADLINE", days, 30),
                     title, description, fact.subjectId(), evidence(fact)));
         }
         return risks;

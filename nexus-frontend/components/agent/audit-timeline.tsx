@@ -19,16 +19,20 @@ const LEVEL_COLOR: Record<AgentLogLevel, string> = {
 
 const RESULT_TEXT: Record<AgentLogResult, string> = {
   pending: "待执行",
+  executing: "执行中",
   success: "执行成功",
   failure: "执行失败",
   denied: "已拒绝",
+  reverted: "已撤销",
 };
 
 const RESULT_COLOR: Record<AgentLogResult, string> = {
   pending: "text-warning",
+  executing: "text-warning",
   success: "text-success",
   failure: "text-danger",
   denied: "text-danger",
+  reverted: "text-accent",
 };
 
 function formatTime(value: string | null): string {
@@ -45,6 +49,8 @@ function AuditRows({ audit }: { audit: AgentAuditTrail }) {
     { label: "变更前", value: audit.beforeValue, mono: true },
     { label: "变更后", value: audit.afterValue, mono: true },
     { label: "执行摘要", value: audit.executionSummary },
+    { label: "撤销人", value: audit.revokedBy },
+    { label: "撤销时间", value: audit.revokedAt ? formatTime(audit.revokedAt) : null },
   ];
   const visible = rows.filter((row) => row.value !== null && row.value !== "");
   if (visible.length === 0) return null;

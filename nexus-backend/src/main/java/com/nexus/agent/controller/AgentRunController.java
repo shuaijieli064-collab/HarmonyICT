@@ -73,4 +73,11 @@ public class AgentRunController {
                                                @Valid @RequestBody RunAuthorizeRequest request) {
         return Result.ok(runService.authorize(UserContext.get(), id, request));
     }
+
+    /** 撤销已成功执行的动作（P1-2）：任务/事实回到执行前状态，仅 create_task / update_fact 支持。 */
+    @PostMapping("/{id}/revoke")
+    public Result<RunDetailResponse> revoke(@PathVariable Long id,
+                                            @Valid @RequestBody com.nexus.agent.dto.RevokeRequest request) {
+        return Result.ok(runService.revoke(UserContext.get(), id, request));
+    }
 }

@@ -26,6 +26,9 @@ public class SubscriptionPriceConflictRule implements RiskRule {
 
     @Override
     public List<RiskAnalysisRequest.DetectedRisk> evaluate(RiskEvaluationContext context) {
+        if (!context.isEnabled("SUBSCRIPTION_PRICE_CONFLICT")) {
+            return List.of();
+        }
         // subjectId -> 去重后的不同价格 -> 价格事实（取首个作为代表，证据收集全部）
         Map<Long, Map<String, List<FactSnapshot>>> bySubject = new LinkedHashMap<>();
         for (FactSnapshot fact : context.facts()) {

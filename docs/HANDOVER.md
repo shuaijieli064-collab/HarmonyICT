@@ -1,18 +1,17 @@
 # NEXUS 交接文档（AI 队员 → 三人团队）
 
-> 更新：2026-11-25。当前基线：`develop` HEAD = `9a4367f`（PR #30 / #33 / #34 已合入）。
-> 本轮为**审查修复轮次**：更新过时文档基线、补齐遗漏描述，并完成接口契约与演示材料修订；云部署待代金券到账后启动，云方案保持原样。
-> 下列个别状态项以本轮修订为准；全部改动经 PR 合入 `develop` 后同步。
+> 更新：2026-12-01。冲刺更新见文末「5. 冲刺更新（2026-12-01，成员 A）」；本文 1–4 节为 2026-11-25 交接基线，仍然有效。
+> 2026-11-25 基线：`develop` HEAD = `9a4367f`（PR #30 / #33 / #34 已合入）。
 
-## 1. 当前仓库状态
+## 1. 当前仓库状态（2026-12-01 更新）
 
 | 项 | 状态 |
 |---|---|
-| 分支 | `develop` 为最新集成分支；`main` 待功能冻结后统一晋升 |
-| 后端测试 | **158 全绿**（`mvn -f nexus-backend/pom.xml test`，含 8 步 E2E 与 404/405 异常映射回归；2026-11-28 复验） |
-| 前端构建 | `next build` + `eslint` + `tsc --noEmit` 通过（2026-11-25 修复 4 处 React hooks lint 后复验） |
+| 分支 | `develop` 为集成分支；冲刺分支 `feature/p1-2-rule-config`（PR #44）已推送待评审合并 |
+| 后端测试 | **245 全绿**（`mvn test`，含 **10 步 E2E**；2026-12-01 复验） |
+| 前端构建 | `tsc --noEmit` + `eslint` 通过（2026-12-01 前端接线后复验） |
 | 未提交内容 | 交接时无；本地工具目录 `.opencode/` / `.security/` 勿提交 |
-| H2 注意 | local profile 内存库**重启即清空**，演示前需跑 `scripts/seed-demo.ps1` |
+| H2 注意 | local profile 内存库**重启即清空**，演示前需跑 `scripts/seed-demo.ps1`（续费日期已动态化：今天+5/+20 天，任意日期运行演示效果一致） |
 
 ## 2. 本阶段新增能力（vs 上一节点）
 
@@ -75,8 +74,40 @@ pwsh scripts/seed-demo.ps1                    # 账号 e2e-demo / E2eDemo#2026
 pwsh scripts/verify-isolation.ps1
 
 # 回归
-cd nexus-backend; mvn test                    # 158 全绿预期
+cd nexus-backend; mvn test                    # 245 全绿预期
 ```
 
 > Windows 注意：跑含中文的 .ps1 用 `pwsh`（7.x），别用系统自带 Windows PowerShell 5.1（GBK 乱码）；Maven 若无全局 PATH，用本机 `mvn` 绝对路径（例如接手机 `D:\maven\bin\mvn.cmd`），不要照抄交接机的用户目录。
 > 批量删除保护：若本机安全钩子拦截 `npm ci` 清理 `node_modules/.bin` 或 `next build` 清理 `.next`，可用 `npm install` + 临时 `distDir` 完成验证，验完还原 `next.config.ts` / `tsconfig.json` / `package-lock.json` 并删除临时目录。
+
+## 5. 冲刺更新（2026-12-01，成员 A）
+
+> 全部在分支 `feature/p1-2-rule-config`（**PR #44**），契约细节见 `docs/api-specification.md` 第 8/12 节。
+
+### P1-1 · 主动简报 + 决策推演升级
+- `GET /api/v1/briefing?type=daily|weekly&refresh=`：聚合规则命中 + 任务截止 + 到期事实，高亮均带 rule_code 回指、evidence 指向事实；30 分钟缓存（内存 → Redis → 直算三级），refresh 强制重算
+- `POST /api/v1/decision/simulate` 扩展 `delay_goal` / `increase_budget` 场景，全场景新增 `before/after`、`monthlySaving`、`risksRemoved`、`timeline`（旧字段兼容）
+- 前端已接线：驾驶舱简报卡片（`components/dashboard/briefing-card.tsx`）、决策实验室四场景 + 量化对比（`components/insight/simulation-panel.tsx`）
+
+### P1-2 · 规则资产化 + Agent 幂等/撤销
+- `risk_rule_config` 表（10 条规则族种子）：规则开关/窗口阈值外置，**改阈值只改表不发版**；V3/V4 迁移脚本就绪
+- Agent 执行幂等：授权触发以原子条件更新抢占（`pending → executing`），并发双击授权不产生重复任务
+- `POST /api/v1/agent/runs/{id}/revoke`：仅 success 可撤销；`create_task` 置任务 cancelled、`update_fact` 走 supersede 链回退；`result` 枚举新增 `executing/reverted`
+- 审计：`update_fact` 前后值写 `payload.audit.beforeValue/afterValue`，撤销人写 `revokedBy/revokedAt`
+- 前端已接线：Agent 中心撤销按钮（二次确认）+ 审计时间线撤销留痕（`components/agent/audit-timeline.tsx`）
+
+### D10 收口（A 侧）
+- 缓存三级化：内存 TtlCache → Redis（`JsonRedisStore`，弱依赖降级：Redis 不可用静默走内存/直算，主流程永不中断）→ 直算
+- 本地无 Redis 实跑验证降级路径；Redis 命中/双写由 mock 单测覆盖
+- OBS 预签名 URL 已提前消化（等桶开通后即可用）
+
+### B/C 侧对接指引
+- **B（规则解释）**：`risk_rule_config.description` / `advice_template` 种子已备；读取入口 `RiskRuleConfigService.get(ruleKey)`；MaaS 只做语言组织，结论与 rule_code 由规则给出（红线）
+- **C（前端）**：简报卡片 / 决策对比 / 审计轨迹已在 A 侧接线完成，C 侧做空/错/加载态打磨与视觉对齐即可；组件位置见上文各条
+- 演示数据：seed 脚本续费日期已动态化，无需改演示文本；E2E 现为 10 步（含 step9 简报、step10 Agent 授权执行撤销全链路）
+
+### 踩坑记录（本轮新增）
+- H2 不支持 `ON CONFLICT` 指定冲突目标：schema.sql 种子幂等用 `MERGE ... KEY`，PG 侧才用 `ON CONFLICT`
+- Mockito 纯单测使用 `LambdaUpdateWrapper` 需 `@BeforeAll TableInfoHelper.initTableInfo`（lambda 缓存）
+- MockMvc 响应中文断言需显式 `getContentAsString(StandardCharsets.UTF_8)`（默认 ISO-8859-1 乱码）
+- Tailwind 色板无 `info`：`text-info` 等类静默失效，用 `accent`（紫）替代

@@ -46,7 +46,7 @@ export interface TimelineResponse {
   items: TimelineItem[];
 }
 
-export type SimulationScenario = "cancel" | "keep";
+export type SimulationScenario = "cancel" | "keep" | "delay_goal" | "increase_budget";
 
 export interface SimulationMonth {
   month: number;
@@ -62,6 +62,17 @@ export interface SimulationImpact {
   ruleCode: string;
 }
 
+/** 推演前后量化快照（P1-1 扩展） */
+export interface CostSnapshot {
+  monthlyCost: number;
+  riskCount: number;
+}
+
+export interface SimulationTimelineEvent {
+  date: string;
+  event: string;
+}
+
 export interface SimulationResponse {
   entityId: string;
   entityName: string;
@@ -72,6 +83,12 @@ export interface SimulationResponse {
   introducedRisks: SimulationImpact[];
   recommendation: string;
   rationale: string[];
+  /** P1-1 扩展：量化对比（旧字段保持兼容） */
+  before: CostSnapshot | null;
+  after: CostSnapshot | null;
+  monthlySaving: number;
+  risksRemoved: number;
+  timeline: SimulationTimelineEvent[];
 }
 
 export function insightOverview(): Promise<InsightOverview> {

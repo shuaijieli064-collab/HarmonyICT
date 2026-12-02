@@ -31,6 +31,7 @@ import com.nexus.task.service.TaskService;
 import com.nexus.world.dto.FactResponse;
 import com.nexus.world.dto.FactUpdateRequest;
 import com.nexus.world.service.WorldEventService;
+import com.nexus.world.mapper.WorldFactMapper;
 import com.nexus.world.service.WorldFactService;
 
 /**
@@ -83,6 +84,7 @@ class AgentL2UpdateFactContractTest {
         WorldFactService factService = mock(WorldFactService.class);
         WorldEventService eventService = mock(WorldEventService.class);
         when(logMapper.selectList(any())).thenReturn(List.of(actionLog));
+        when(logMapper.update(any(), any())).thenReturn(1);
         when(factService.update(eq(USER_ID), eq(FACT_ID), any(FactUpdateRequest.class)))
                 .thenReturn(new FactResponse(999L, 20L, "warranty_until", "2027-06-01",
                         "date", null, null, null, null, new BigDecimal("0.9"),
@@ -90,7 +92,7 @@ class AgentL2UpdateFactContractTest {
                         "active", "confirmed", Instant.now(), Instant.now()));
 
         AgentActionExecutor executor = new AgentActionExecutor(
-                logMapper, taskService, factService, eventService, new ObjectMapper());
+                logMapper, taskService, factService, mock(WorldFactMapper.class), eventService, new ObjectMapper());
 
         int executed = executor.executeAuthorized(USER_ID, RUN_ID);
 
@@ -119,9 +121,10 @@ class AgentL2UpdateFactContractTest {
         TaskService taskService = mock(TaskService.class);
         WorldFactService factService = mock(WorldFactService.class);
         when(logMapper.selectList(any())).thenReturn(List.of(actionLog));
+        when(logMapper.update(any(), any())).thenReturn(1);
 
         AgentActionExecutor executor = new AgentActionExecutor(
-                logMapper, taskService, factService, mock(WorldEventService.class), new ObjectMapper());
+                logMapper, taskService, factService, mock(WorldFactMapper.class), mock(WorldEventService.class), new ObjectMapper());
 
         int executed = executor.executeAuthorized(USER_ID, RUN_ID);
 

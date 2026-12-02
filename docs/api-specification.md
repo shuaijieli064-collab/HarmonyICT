@@ -262,6 +262,7 @@ Query：`page`、`pageSize`、`status`（可选：pending/parsing/parsed/failed�
 | `GET /api/v1/agent/runs/{id}` | 详情：含 summary、操作日志列表 |
 | `POST /api/v1/agent/runs/{id}/execute` | 触发执行编排（异步），立即返回 run 当前快照 |
 | `POST /api/v1/agent/runs/{id}/authorize` | L2 操作授权：`{ "logIds": ["1948..."], "approve": true }` |
+| `POST /api/v1/agent/runs/{id}/revoke` | **P1-2 新增**：撤销已成功执行的动作，`{ "logId": "1948..." }` |
 
 响应 `data`（run）：
 ```json
@@ -270,6 +271,15 @@ Query：`page`、`pageSize`、`status`（可选：pending/parsing/parsed/failed�
 ```
 `status` 枚举：`running / succeeded / failed / cancelled`（**无 waiting_auth 状态**）。
 **"待授权"判定（2026-11-22 与前端对齐）**：由前端从操作日志推导——日志满足 `level === "L2" && result === "pending" && authorized === false` 即视为待授权，展示授权入口；授权通过（`authorize approve=true`）后后端立即真实执行，前端应刷新 run 详情与任务列表。
+
+**P1-2 Agent 闭环（2026-11-30）**：
+
+| 项 | 口径 |
+| --- | --- |
+| 执行幂等 | 授权触发执行时后端以原子条件更新抢占（`result: pending → executing`），**并发/重复点击授权不会产生重复任务**；抢不到的请求静默跳过 |
+| `result` 枚举扩展 | `pending / executing / success / failure / denied / reverted`（新增 `executing`、`reverted`） |
+| 撤销 `POST .../revoke` | 仅 `result === "success"` 可撤销；`create_task` → 任务置 `cancelled`；`update_fact` → supersede 链回退（新事实封口、旧事实复活，历史行保留可追溯）；`create_event` 无软删能力暂不支持（返回参数错误）；越权 logId 返回 `AGENT_PERMISSION_DENIED` |
+| before/after 审计 | `update_fact` 执行时前后值写入 `payload.audit.beforeValue/afterValue`；撤销人写入 `payload.audit.revokedBy/revokedAt`；授权人已在 `authorizedBy/authorizedAt` |
 
 响应 `data`（操作日志，嵌套于 run 详情）：
 ```json

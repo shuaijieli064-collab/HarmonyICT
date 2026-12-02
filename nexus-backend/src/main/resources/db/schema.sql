@@ -181,7 +181,7 @@ CREATE TABLE IF NOT EXISTS agent_action_logs (
     created_at  TIMESTAMP     NOT NULL,
     updated_at  TIMESTAMP     NOT NULL,
     CONSTRAINT chk_log_level CHECK (level IN ('L0','L1','L2')),
-    CONSTRAINT chk_log_result CHECK (result IN ('pending','success','failure','denied'))
+    CONSTRAINT chk_log_result CHECK (result IN ('pending','executing','success','failure','denied','reverted'))
 );
 CREATE INDEX IF NOT EXISTS idx_wal_user_run ON agent_action_logs (user_id, run_id);
 CREATE INDEX IF NOT EXISTS idx_wal_user_level ON agent_action_logs (user_id, level);
@@ -218,3 +218,30 @@ CREATE TABLE IF NOT EXISTS risk_snapshots (
     CONSTRAINT uk_risk_snapshot UNIQUE (user_id, snapshot_date)
 );
 CREATE INDEX IF NOT EXISTS idx_rs_user_date ON risk_snapshots (user_id, snapshot_date);
+-- 风险规则配置表（最终版冲刺 P1-2 规则资产化）：规则开关与阈值外置，改配置不发版；
+-- rule_key 为规则族键（如 DEADLINE 族产出 DEADLINE_1D/_7D/_30D 三个 rule_code）；
+-- threshold_days 为天数型规则的窗口上限（NULL 表示该规则无天数阈值）；缺行时代码按默认值兜底
+CREATE TABLE IF NOT EXISTS risk_rule_config (
+    id              BIGINT PRIMARY KEY,
+    rule_key        VARCHAR(64)   NOT NULL UNIQUE,
+    enabled         BOOLEAN       NOT NULL DEFAULT TRUE,
+    threshold_days  INT,
+    params_json     TEXT,
+    description     VARCHAR(255),
+    advice_template TEXT,
+    updated_at      TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+-- H2 不支持 ON CONFLICT 指定冲突目标，种子幂等用 H2 原生 MERGE ... KEY（PG 侧见 init-postgres.sql / V3）
+MERGE INTO risk_rule_config (id, rule_key, enabled, threshold_days, description)
+KEY (rule_key)
+VALUES
+    (1,  'CERT_EXPIRY',                TRUE, 30,  '证书到期提醒：certificate 类事实 valid_until 窗口内到期'),
+    (2,  'DATA_STALENESS',             TRUE, 180, '数据陈旧提醒：active 事实超过窗口天数未更新'),
+    (3,  'WARRANTY_EXPIRY',            TRUE, 30,  '保修到期：warranty_until 三档预警（1D/7D/窗口上限）'),
+    (4,  'SUBSCRIPTION_EXPIRY',        TRUE, 30,  '订阅到期：subscription_renewal_at/end_at 三档预警'),
+    (5,  'DEADLINE',                   TRUE, 30,  '期限监控：任务/目标/项目截止三档预警'),
+    (6,  'BUDGET_WARNING',             TRUE, NULL, '预算临近：折算月支出达到预算 80%'),
+    (7,  'BUDGET_OVERSPENT',           TRUE, NULL, '预算超支：折算月支出超过预算上限'),
+    (8,  'DUPLICATE_SUBSCRIPTION',     TRUE, NULL, '重复订阅：同名主体多份 subscription_price'),
+    (9,  'SCHEDULE_CONFLICT',          TRUE, NULL, '日程冲突：同日或同时段多个事件'),
+    (10, 'SUBSCRIPTION_PRICE_CONFLICT', TRUE, NULL, '订阅价格冲突：同一主体多个不同 subscription_price');

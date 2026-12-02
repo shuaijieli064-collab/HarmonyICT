@@ -24,6 +24,9 @@ public class DuplicateSubscriptionRule implements RiskRule {
 
     @Override
     public List<RiskAnalysisRequest.DetectedRisk> evaluate(RiskEvaluationContext context) {
+        if (!context.isEnabled("DUPLICATE_SUBSCRIPTION")) {
+            return List.of();
+        }
         // subjectName -> subjectId -> 该主体的订阅价格事实
         Map<String, Map<Long, FactSnapshot>> groups = new LinkedHashMap<>();
         for (FactSnapshot fact : context.facts()) {
