@@ -416,3 +416,69 @@ Query：`page`、`pageSize`、`status`（可选：pending/parsing/parsed/failed�
 - 重排：词面相关性打分恒可用；候选 ≥ 6 条且 MaaS 可用时再调一次 `ask-rerank` 模板做语义重排，失败自动回退词面顺序。
 - 回答生成用 `ask-answer` 模板；模型输出中无任何有效证据编号时丢弃输出改走模板（无引用不输出结论）。
 - 配置：`nexus.ai.ask.rerank-enabled`（默认 `true`，现场可关）、`top-k`（5）、`rerank-min-candidates`（6）、`rerank-candidate-limit`（12）、`answer-temperature`（0.2）。
+---
+
+## 12. 主动简报 + 决策推演升级（最终版冲刺 P1-1，2026-11-30）
+
+> 契约以 `docs/final-version-sprint.md` 第 1 节 P1-1 为冻结口径。需 JWT 认证，沿用 `Result<T>` 包裹。红线：简报/推演结论与 `rule_code` 由规则给出，模型只做语言组织（当前为模板版，B 侧 MaaS 组织后续接入，结论不经过模型）。
+
+### 12.1 主动简报 `GET /api/v1/briefing?type=daily|weekly`
+
+| 参数 | 约定 |
+| --- | --- |
+| `type` | `daily`（默认）/ `weekly`；其他值返回 `90001` |
+| `refresh` | `true` 时忽略缓存强制重算（前端「刷新」按钮），默认 `false` |
+
+数据聚合口径（全部 `user_id` 隔离）：
+
+| 来源 | ruleCode | 优先级 |
+| --- | --- | --- |
+| 未解决风险 `world_risks`（level 倒序，最多 5 条） | 风险自带 `rule_code` | high/medium/low |
+| 任务截止 `tasks`（`due_date <= 今天`，daily；`<= 今天+7`，weekly；状态 todo/in_progress） | 逾期 `TASK_OVERDUE`（high）、今日 `TASK_DUE_TODAY`（medium）、本周 `TASK_DUE_7D`（medium） | — |
+| 即将到期事实 `world_facts.valid_until`（daily 7 天 / weekly 30 天窗口内，active） | predicate 含 `subscription` → `SUBSCRIPTION_EXPIRY_7D`；含 `warranty` → `WARRANTY_EXPIRY_30D` | medium |
+
+- 与已有未解决风险重复的 `(entityId, ruleCode)` 事实不再重复高亮。
+- `certificate` 类到期由规则引擎 `CERT_EXPIRY_30D` 覆盖，不在事实高亮中重复。
+- 缓存 30 分钟（`daily`/`weekly`/用户三维独立），`refresh=true` 或 TTL 过期后重算。
+- 无任何命中时 `highlights` 为空数组、`summary` 为 all-clear 文案。
+
+响应 `data`：
+
+```json
+{
+  "type": "daily",
+  "generatedAt": "2026-11-30T10:00:00Z",
+  "summary": "今天共有 3 项需要关注：1 条高风险，2 条风险事项。请优先处理高风险项。",
+  "highlights": [
+    { "ruleCode": "CERT_EXPIRY_30D", "level": "high", "title": "证书「前端工程师证书」30 天内到期",
+      "advice": "证书事实（certificate_valid_until）将于 ... 到期，建议尽快办理续期。",
+      "evidence": [ { "factId": "123", "snippet": "certificate_valid_until=2026-12-20" } ] }
+  ]
+}
+```
+
+### 12.2 决策推演扩展 `POST /api/v1/decision/simulate`
+
+请求体不变：`{ "entityId": 12, "scenario": "cancel" }`。`scenario` 扩展为四值：
+
+| scenario | 口径 |
+| --- | --- |
+| `cancel` / `keep` | 原有行为不变（兼容） |
+| `delay_goal` | 前 3 个月支出归零、第 4 个月起恢复扣费；引入假设风险 `SIM_DELAY_COVERAGE_GAP`（medium）；`monthlySaving = price × 3` |
+| `increase_budget` | 需实体存在 `budget_limit` 事实（缺失返回 `90001`）；预算上限上调 20%，消除预算类风险（`riskType=budget` 或 ruleCode 含 `BUDGET`），月支出不变、`monthlySaving=0` |
+
+响应 `data` 新增字段（旧字段全部保留）：
+
+```json
+{
+  "before":  { "monthlyCost": 30, "riskCount": 2 },
+  "after":   { "monthlyCost": 0,  "riskCount": 0 },
+  "monthlySaving": 360,
+  "risksRemoved": 2,
+  "timeline": [ { "date": "2026-11-30", "event": "执行退订，停止扣费，2 条未决风险随之消除" } ]
+}
+```
+
+- `before.riskCount` / `after.riskCount`：该实体名下未决风险数（推演前 / 推演后，含假设性风险增减）。
+- 假设性风险以 `SIM_*` 前缀标记（`SIM_KEEP_RENEWAL_30D`、`SIM_KEEP_BUDGET_OVER`、`SIM_DELAY_COVERAGE_GAP`），不落库。
+- 只读沙盘：不落库、不产生真实风险记录（与原口径一致）。
