@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { listRunLogs } from "@/services/agent";
 import { useIsLoggedIn } from "@/hooks/use-auth";
+import { ErrorNotice, SkeletonRows } from "@/components/ui/states";
 import type { AgentActionLog, AgentAuditTrail, AgentLogLevel, AgentLogResult } from "@/types";
 
 /** Agent 执行日志审计时间线（V3 跨界接线，第②线 → 第③线）。
@@ -84,6 +85,8 @@ export default function AuditTimeline({ runId, refreshKey = 0 }: AuditTimelinePr
   const authed = useIsLoggedIn();
   const [logs, setLogs] = useState<AgentActionLog[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** 失败重试版本号：+1 触发 effect 重拉 */
+  const [retryKey, setRetryKey] = useState(0);
 
   const fetchLogs = useCallback(async (): Promise<AgentActionLog[]> => {
     const page = await listRunLogs(runId, { page: 1, pageSize: 100 });
@@ -106,11 +109,21 @@ export default function AuditTimeline({ runId, refreshKey = 0 }: AuditTimelinePr
     return () => {
       cancelled = true;
     };
-  }, [authed, fetchLogs, refreshKey]);
+  }, [authed, fetchLogs, refreshKey, retryKey]);
 
   if (!authed) return <p className="text-sm text-warning">请先登录查看审计日志</p>;
-  if (error) return <p className="text-sm text-danger">{error}</p>;
-  if (logs === null) return <p className="text-sm text-muted">正在加载审计日志…</p>;
+  if (error) {
+    return (
+      <ErrorNotice
+        message={error}
+        onRetry={() => {
+          setError(null);
+          setRetryKey((key) => key + 1);
+        }}
+      />
+    );
+  }
+  if (logs === null) return <SkeletonRows rows={2} className="h-20 rounded-xl" />;
   if (logs.length === 0) {
     return <p className="text-sm text-muted">该执行暂无操作日志，触发编排后审计记录会在此呈现</p>;
   }

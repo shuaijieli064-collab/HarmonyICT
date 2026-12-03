@@ -92,7 +92,7 @@ function toAgentTask(run: AgentRun): AgentTask {
 
 type LoadState =
   | { phase: "loading" }
-  | { phase: "error"; message: string }
+  | { phase: "error"; message: string; needLogin: boolean }
   | {
       phase: "ready";
       metrics: StatusMetric[];
@@ -101,21 +101,26 @@ type LoadState =
       runs: AgentTask[];
       health: HealthScore | null;
       briefing: BriefingResponse | null;
+      /** 简报/健康度独立接口失败时降级提示（不静默隐藏，让用户知道「挂了」而不是「没数据」） */
+      briefingFailed: boolean;
+      healthFailed: boolean;
     };
 
 export default function DashboardData() {
   const [state, setState] = useState<LoadState>({ phase: "loading" });
+  /** 失败重试版本号：+1 触发 effect 重拉 */
+  const [refreshKey, setRefreshKey] = useState(0);
 
   /** 数据加载：setState 全部位于异步回调（react-hooks/set-state-in-effect） */
   useEffect(() => {
     let cancelled = false;
     const load = (async (): Promise<LoadState> => {
       if (!isLoggedIn()) {
-        return { phase: "error", message: "请先登录后再查看驾驶舱数据" };
+        return { phase: "error", message: "请先登录后再查看驾驶舱数据", needLogin: true };
       }
       try {
         // 概览指标走聚合接口（一次返回计数与风险分布），事件/风险/Agent 列表仍取各自契约接口；
-        // 健康度/今日简报独立接口失败不阻塞驾驶舱（降级为 null 隐藏对应卡片）
+        // 健康度/今日简报独立接口失败不阻塞驾驶舱（降级为 null 隐藏对应卡片，但保留失败标记做轻提示）
         const [summary, risks, events, runs, healthResult, briefingResult] = await Promise.allSettled([
           getDashboardSummary(),
           listRisks({ status: "open", page: 1, pageSize: 5 }),
@@ -140,14 +145,17 @@ export default function DashboardData() {
           runs: runs.status === "fulfilled" ? runs.value.records.map(toAgentTask) : [],
           health,
           briefing,
+          briefingFailed: briefingResult.status === "rejected",
+          healthFailed: healthResult.status === "rejected",
         };
       } catch (err) {
         if (err instanceof AuthExpiredError) {
-          return { phase: "error", message: "登录已失效，请重新登录后再查看驾驶舱数据" };
+          return { phase: "error", message: "登录已失效，请重新登录后再查看驾驶舱数据", needLogin: true };
         }
         return {
           phase: "error",
           message: err instanceof Error ? err.message : "数据加载失败，请确认后端 8080 已启动",
+          needLogin: false,
         };
       }
     })();
@@ -160,13 +168,14 @@ export default function DashboardData() {
           setState({
             phase: "error",
             message: err instanceof Error ? err.message : "数据加载失败，请确认后端 8080 已启动",
+            needLogin: false,
           });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshKey]);
 
   if (state.phase !== "ready") {
     if (state.phase === "loading") {
@@ -192,9 +201,22 @@ export default function DashboardData() {
       >
         <div className="space-y-3 text-center">
           <p className="text-sm text-warning">{state.message}</p>
-          <Link href="/login" className="inline-block text-sm text-primary hover:underline">
-            前往登录 / 注册 →
-          </Link>
+          {state.needLogin ? (
+            <Link href="/login" className="inline-block text-sm text-primary hover:underline">
+              前往登录 / 注册 →
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setState({ phase: "loading" });
+                setRefreshKey((key) => key + 1);
+              }}
+              className="inline-block rounded-lg bg-primary/15 px-3 py-1.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/25"
+            >
+              重试
+            </button>
+          )}
         </div>
       </section>
     );
@@ -202,15 +224,33 @@ export default function DashboardData() {
 
   return (
     <>
-      {state.briefing && (
+      {state.briefing ? (
         <section aria-label="今日简报">
           <BriefingCard briefing={state.briefing} />
         </section>
+      ) : (
+        state.briefingFailed && (
+          <p
+            role="status"
+            className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-2 text-xs text-warning"
+          >
+            今日简报暂时不可用（简报服务异常），其余数据不受影响，可稍后刷新重试。
+          </p>
+        )
       )}
-      {state.health && (
+      {state.health ? (
         <section aria-label="世界模型健康度">
           <HealthGauge health={state.health} />
         </section>
+      ) : (
+        state.healthFailed && (
+          <p
+            role="status"
+            className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-2 text-xs text-warning"
+          >
+            健康度暂时不可用（评分服务异常），其余数据不受影响。
+          </p>
+        )
       )}
       <section aria-label="当前状态">
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

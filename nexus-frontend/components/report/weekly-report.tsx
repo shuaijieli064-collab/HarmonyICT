@@ -14,7 +14,7 @@ import type { WeeklyReport } from "@/types";
 
 type LoadState =
   | { phase: "loading" }
-  | { phase: "error"; message: string }
+  | { phase: "error"; message: string; needLogin: boolean }
   | { phase: "ready"; report: WeeklyReport };
 
 const PERIODS = [7, 14, 30] as const;
@@ -32,22 +32,25 @@ function MetricCell({ label, value, hint }: { label: string; value: string | num
 export default function WeeklyReportPanel() {
   const [days, setDays] = useState<number>(7);
   const [state, setState] = useState<LoadState>({ phase: "loading" });
+  /** 失败重试版本号：+1 触发 effect 重拉 */
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     const load = async (): Promise<LoadState> => {
       if (!isLoggedIn()) {
-        return { phase: "error", message: "请先登录后再查看报告" };
+        return { phase: "error", message: "请先登录后再查看报告", needLogin: true };
       }
       try {
         return { phase: "ready", report: await getWeeklyReport(days) };
       } catch (err) {
         if (err instanceof AuthExpiredError) {
-          return { phase: "error", message: "登录已失效，请重新登录后再查看报告" };
+          return { phase: "error", message: "登录已失效，请重新登录后再查看报告", needLogin: true };
         }
         return {
           phase: "error",
           message: err instanceof Error ? err.message : "报告加载失败，请确认后端 8080 已启动",
+          needLogin: false,
         };
       }
     };
@@ -56,12 +59,12 @@ export default function WeeklyReportPanel() {
         if (!cancelled) setState(next);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setState({ phase: "error", message: err instanceof Error ? err.message : "报告加载失败" });
+        if (!cancelled) setState({ phase: "error", message: err instanceof Error ? err.message : "报告加载失败", needLogin: false });
       });
     return () => {
       cancelled = true;
     };
-  }, [days]);
+  }, [days, refreshKey]);
 
   if (state.phase !== "ready") {
     if (state.phase === "loading") {
@@ -83,9 +86,22 @@ export default function WeeklyReportPanel() {
       >
         <div className="space-y-3 text-center">
           <p className="text-sm text-warning">{state.message}</p>
-          <Link href="/login" className="inline-block text-sm text-primary hover:underline">
-            前往登录 / 注册 →
-          </Link>
+          {state.needLogin ? (
+            <Link href="/login" className="inline-block text-sm text-primary hover:underline">
+              前往登录 / 注册 →
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setState({ phase: "loading" });
+                setRefreshKey((key) => key + 1);
+              }}
+              className="inline-block rounded-lg bg-primary/15 px-3 py-1.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/25"
+            >
+              重试
+            </button>
+          )}
         </div>
       </section>
     );

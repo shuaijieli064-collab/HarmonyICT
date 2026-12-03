@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { insightOverview, type EngineFamilySummary } from "@/services/insight";
 import { useIsLoggedIn } from "@/hooks/use-auth";
+import { ErrorNotice, LoginPromptBlock, SkeletonRows } from "@/components/ui/states";
 
 /** 引擎族概览（P2）：未决风险按业务域分组的实时统计 */
 export default function EngineOverview() {
@@ -11,6 +12,8 @@ export default function EngineOverview() {
   const [families, setFamilies] = useState<EngineFamilySummary[] | null>(null);
   const [totalOpen, setTotalOpen] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  /** 失败重试版本号：+1 触发 effect 重拉 */
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     if (!authed) return;
@@ -20,6 +23,7 @@ export default function EngineOverview() {
         if (!cancelled) {
           setFamilies(data.families);
           setTotalOpen(data.totalOpen);
+          setError(null);
         }
       })
       .catch((err: unknown) => {
@@ -30,20 +34,26 @@ export default function EngineOverview() {
     return () => {
       cancelled = true;
     };
-  }, [authed]);
+  }, [authed, refreshKey]);
 
   if (!authed) {
-    return (
-      <p className="text-sm text-warning">请先登录后查看洞察引擎概览</p>
-    );
+    return <LoginPromptBlock hint="请先登录后查看洞察引擎概览" />;
   }
 
   if (error) {
-    return <p className="text-sm text-danger">{error}</p>;
+    return (
+      <ErrorNotice
+        message={error}
+        onRetry={() => {
+          setError(null);
+          setRefreshKey((key) => key + 1);
+        }}
+      />
+    );
   }
 
   if (families === null) {
-    return <p className="text-sm text-muted">正在加载引擎族概览…</p>;
+    return <SkeletonRows rows={3} className="h-28 rounded-xl" />;
   }
 
   return (

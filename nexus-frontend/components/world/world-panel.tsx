@@ -7,6 +7,7 @@ import { createEntity, getFactHistory, listEntities, listFacts, parseEntityAttri
 import { ApiError } from "@/lib/http";
 import { useIsLoggedIn } from "@/hooks/use-auth";
 import { ENTITY_TYPE_MAP, FACT_LIFECYCLE_LABEL, FACT_STATUS_MAP } from "@/lib/constants";
+import { SkeletonRows } from "@/components/ui/states";
 import type { Entity, EntityType, Fact } from "@/types";
 
 /** 世界模型面板（真实接口）：实体列表 + 创建表单 + 事实列表。
@@ -27,6 +28,35 @@ function formatAttributes(entity: Entity): string {
   return entries.map(([key, value]) => `${key}: ${String(value)}`).join(" · ");
 }
 
+/** 事实历史版本块：undefined=加载中 / "failed"=加载失败 / []=暂无历史 / 列表=版本链 */
+function FactHistoryBlock({ history }: { history: Fact[] | "failed" | undefined }) {
+  if (history === undefined) {
+    return <p className="text-xs text-muted">正在加载历史版本…</p>;
+  }
+  if (history === "failed") {
+    return <p className="text-xs text-danger">历史版本加载失败，请收起后重试</p>;
+  }
+  if (history.length === 0) {
+    return <p className="text-xs text-muted">该事实暂无历史版本（当前为唯一版本）</p>;
+  }
+  return (
+    <ol className="space-y-1.5">
+      {history.map((version, index) => (
+        <li key={version.id} className="flex items-center gap-2 text-xs">
+          <span className="font-mono text-muted">v{history.length - index}</span>
+          <span className="text-content">{version.objectValue}</span>
+          <span className="text-secondary">
+            {FACT_LIFECYCLE_LABEL[version.status] ?? version.status}
+          </span>
+          <span className="ml-auto font-mono text-muted">
+            {version.createdAt.replace("T", " ").slice(0, 16)}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export default function WorldPanel({ highlightFactId = null }: { highlightFactId?: string | null }) {
   const authed = useIsLoggedIn();
   const [entities, setEntities] = useState<Entity[] | null>(null);
@@ -35,11 +65,12 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
   const [factTotal, setFactTotal] = useState(0);
   const [loadingMore, setLoadingMore] = useState<"entities" | "facts" | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
-  const [historyById, setHistoryById] = useState<Record<string, Fact[]>>({});
+  /** factId → 历史版本列表；"failed" 哨兵区分加载失败与「正在加载」（失败不伪装成空数据） */
+  const [historyById, setHistoryById] = useState<Record<string, Fact[] | "failed">>({});
   const highlightRef = useRef<HTMLLIElement | null>(null);
 
   /** 展开/收起事实历史版本（扩展 B 组：链式失效保留的 superseded 行按时间倒序）。
-   * 请求在 updater 外发起（updater 必须为纯函数，StrictMode 下会被重复调用）；失败写空数组哨兵（不重发）。
+   * 请求在 updater 外发起（updater 必须为纯函数，StrictMode 下会被重复调用）；失败写 "failed" 哨兵（不重发）。
    */
   const toggleHistory = useCallback(
     async (factId: string) => {
@@ -49,7 +80,7 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
         const versions = await getFactHistory(factId);
         setHistoryById((prev) => ({ ...prev, [factId]: versions }));
       } catch {
-        setHistoryById((prev) => ({ ...prev, [factId]: [] }));
+        setHistoryById((prev) => ({ ...prev, [factId]: "failed" }));
       }
     },
     [historyById]
@@ -253,9 +284,9 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
           </div>
         )}
 
-        {entities === null ? (
-          <p className="text-sm text-muted">正在加载实体…</p>
-        ) : entities.length === 0 ? (
+        {entities === null && !error ? (
+          <SkeletonRows rows={3} className="h-12 rounded-lg" />
+        ) : entities === null ? null : entities.length === 0 ? (
           <p className="rounded-xl border border-secondary/10 bg-card p-4 text-sm text-muted">
             暂无实体：上传资料抽取入库会自动创建，也可手动创建
           </p>
@@ -299,9 +330,9 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
 
       <section aria-label="事实" className="space-y-3">
         <h2 className="text-base font-semibold text-content">最近事实</h2>
-        {facts === null ? (
-          <p className="text-sm text-muted">正在加载事实…</p>
-        ) : facts.length === 0 ? (
+        {facts === null && !error ? (
+          <SkeletonRows rows={3} className="h-16 rounded-xl" />
+        ) : facts === null ? null : facts.length === 0 ? (
           <p className="rounded-xl border border-secondary/10 bg-card p-4 text-sm text-muted">
             暂无事实：上传资料完成抽取后，这里会展示落库的事实（含置信度与可信状态）
           </p>
@@ -347,24 +378,7 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
                   </div>
                   {historyOpen && (
                     <div className="mt-2 border-t border-secondary/10 pt-2">
-                      {(historyById[fact.id] ?? []).length === 0 ? (
-                        <p className="text-xs text-muted">正在加载历史版本…</p>
-                      ) : (
-                        <ol className="space-y-1.5">
-                          {historyById[fact.id].map((version, index) => (
-                            <li key={version.id} className="flex items-center gap-2 text-xs">
-                              <span className="font-mono text-muted">v{historyById[fact.id].length - index}</span>
-                              <span className="text-content">{version.objectValue}</span>
-                              <span className="text-secondary">
-                                {FACT_LIFECYCLE_LABEL[version.status] ?? version.status}
-                              </span>
-                              <span className="ml-auto font-mono text-muted">
-                                {version.createdAt.replace("T", " ").slice(0, 16)}
-                              </span>
-                            </li>
-                          ))}
-                        </ol>
-                      )}
+                      <FactHistoryBlock history={historyById[fact.id]} />
                     </div>
                   )}
                 </li>

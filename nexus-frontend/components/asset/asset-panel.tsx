@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { getAssetSummary, listAssets } from "@/services/assets";
 import { useIsLoggedIn } from "@/hooks/use-auth";
+import { ErrorNotice, SkeletonRows } from "@/components/ui/states";
 import type { Asset, AssetSummary } from "@/types";
 
 /** 资产中心面板（真实接口 GET /api/v1/assets）：
@@ -35,6 +36,8 @@ export default function AssetPanel() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  /** 失败重试版本号：+1 触发 effect 重拉（失败后不再停留在「加载中…」） */
+  const [refreshKey, setRefreshKey] = useState(0);
 
   /** 纯数据拉取（不含 setState），供 effect 复用（同 runs-panel 模式） */
   const fetchAssets = useCallback(async (targetPage: number) => {
@@ -63,7 +66,7 @@ export default function AssetPanel() {
     return () => {
       cancelled = true;
     };
-  }, [authed, fetchAssets, page]);
+  }, [authed, fetchAssets, page, refreshKey]);
 
   if (!authed) {
     return (
@@ -80,7 +83,16 @@ export default function AssetPanel() {
 
   return (
     <div className="space-y-6">
-      {error && <p className="rounded-lg bg-danger/15 px-4 py-2 text-sm text-danger">{error}</p>}
+      {error && (
+        <ErrorNotice
+          message={error}
+          compact
+          onRetry={() => {
+            setError(null);
+            setRefreshKey((key) => key + 1);
+          }}
+        />
+      )}
 
       <section aria-label="资产汇总" className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <div className="rounded-xl border border-secondary/10 bg-card p-4">
@@ -112,9 +124,9 @@ export default function AssetPanel() {
       </section>
 
       <section aria-label="资产台账" className="space-y-3">
-        {assets === null ? (
-          <p className="rounded-xl border border-secondary/10 bg-card p-6 text-sm text-muted">加载中…</p>
-        ) : assets.length === 0 ? (
+        {assets === null && !error ? (
+          <SkeletonRows rows={4} className="h-20 rounded-xl" />
+        ) : assets === null ? null : assets.length === 0 ? (
           <p className="rounded-xl border border-secondary/10 bg-card p-6 text-sm text-muted">
             暂无资产：先上传资料或在世界模型中创建实体
           </p>
