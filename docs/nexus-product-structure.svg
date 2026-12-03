@@ -1,0 +1,221 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1000" font-family="system-ui, 'Microsoft YaHei', sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f8fafc"/><stop offset="1" stop-color="#eef2ff"/>
+    </linearGradient>
+    <linearGradient id="hdr" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1e3a8a"/><stop offset="0.55" stop-color="#1d4ed8"/><stop offset="1" stop-color="#0f766e"/>
+    </linearGradient>
+    <marker id="ar" markerWidth="8" markerHeight="8" refX="4" refY="6" orient="auto">
+      <path d="M0,0 L4,6 L8,0 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="1000" fill="url(#bg)"/>
+
+  <!-- 页头 -->
+  <rect x="0" y="0" width="1200" height="72" fill="url(#hdr)"/>
+  <text x="36" y="36" fill="#fff" font-size="23" font-weight="700">NEXUS · 最终产品结构图</text>
+  <text x="1164" y="35" fill="#dbeafe" font-size="12.5" text-anchor="end">v1.0 · 2026-12-02</text>
+  <text x="36" y="58" fill="#bfdbfe" font-size="12">12 中心 · 5 层结构 · 5 阶段演进　|　所有中心共享同一个个人世界模型</text>
+
+  <!-- ===== L0 交互入口 ===== -->
+  <text x="40" y="106" fill="#475569" font-size="11.5" font-weight="700">L0 交互入口</text>
+  <text x="40" y="122" fill="#94a3b8" font-size="9.5">唯一入口</text>
+  <rect x="152" y="88" width="1008" height="52" rx="10" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="170" y="110" fill="#1e3a8a" font-size="13" font-weight="700">统一智能交互中心　Personal Intelligence Interface</text>
+  <text x="170" y="128" fill="#3b82f6" font-size="10.5">自然语言交互　·　跨模块复合指令　·　多轮任务持续执行　·　统一搜索（事实/文件/事件/目标/资产/决策/风险）</text>
+  <rect x="1126" y="96" width="26" height="15" rx="3" fill="#16a34a"/><text x="1139" y="107" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P0</text>
+
+  <path d="M655,140 L655,152" stroke="#94a3b8" stroke-width="1.2" marker-end="url(#ar)"/>
+
+  <!-- ===== L1 呈现层 ===== -->
+  <text x="40" y="214" fill="#475569" font-size="11.5" font-weight="700">L1 呈现层</text>
+  <text x="40" y="230" fill="#94a3b8" font-size="9.5">我现在是什么状态</text>
+  <rect x="152" y="156" width="1008" height="112" rx="12" fill="#f0f9ff" stroke="#bae6fd"/>
+
+  <rect x="168" y="168" width="238" height="88" rx="9" fill="#fff" stroke="#7dd3fc"/>
+  <text x="182" y="188" fill="#0c4a6e" font-size="12.5" font-weight="700">① 个人智能驾驶舱</text>
+  <text x="182" y="204" fill="#64748b" font-size="9.5">Personal Command Center</text>
+  <text x="182" y="224" fill="#334155" font-size="10.5">状态总览 · 目标与计划 · 今日任务</text>
+  <text x="182" y="240" fill="#334155" font-size="10.5">资源状况 · 待处理 · Agent 状态</text>
+  <rect x="374" y="174" width="26" height="15" rx="3" fill="#16a34a"/><text x="387" y="185" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P0</text>
+
+  <rect x="420" y="168" width="238" height="88" rx="9" fill="#fff" stroke="#7dd3fc"/>
+  <text x="434" y="188" fill="#0c4a6e" font-size="12.5" font-weight="700">智能信息流</text>
+  <text x="434" y="204" fill="#64748b" font-size="9.5">自动聚合 · 重要性排序 · 去噪</text>
+  <text x="434" y="224" fill="#334155" font-size="10.5">新增事实 · 重要变化 · 异常</text>
+  <text x="434" y="240" fill="#334155" font-size="10.5">待用户确认项 · 待行动项</text>
+  <rect x="626" y="174" width="26" height="15" rx="3" fill="#2563eb"/><text x="639" y="185" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P1</text>
+
+  <rect x="672" y="168" width="238" height="88" rx="9" fill="#fff" stroke="#7dd3fc"/>
+  <text x="686" y="188" fill="#0c4a6e" font-size="12.5" font-weight="700">个人动态时间线</text>
+  <text x="686" y="204" fill="#64748b" font-size="9.5">历史 · 未来 · 关键节点</text>
+  <text x="686" y="224" fill="#334155" font-size="10.5">事件 · 决策 · 目标进度</text>
+  <text x="686" y="240" fill="#334155" font-size="10.5">资产与关系变化</text>
+  <rect x="878" y="174" width="26" height="15" rx="3" fill="#16a34a"/><text x="891" y="185" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P0</text>
+
+  <rect x="924" y="168" width="220" height="88" rx="9" fill="#fff" stroke="#7dd3fc"/>
+  <text x="938" y="188" fill="#0c4a6e" font-size="12.5" font-weight="700">通知中心 · 个性化</text>
+  <text x="938" y="204" fill="#64748b" font-size="9.5">提醒策略 · 展示偏好</text>
+  <text x="938" y="224" fill="#334155" font-size="10.5">风险预警 · 期限与续费</text>
+  <text x="938" y="240" fill="#334155" font-size="10.5">执行结果 · 待授权提醒</text>
+  <rect x="1112" y="174" width="26" height="15" rx="3" fill="#2563eb"/><text x="1125" y="185" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P1</text>
+
+  <path d="M655,268 L655,278" stroke="#94a3b8" stroke-width="1.2" marker-end="url(#ar)"/>
+
+  <!-- ===== L2 认知底座 ===== -->
+  <text x="40" y="374" fill="#065f46" font-size="11.5" font-weight="700">L2 认知底座</text>
+  <text x="40" y="390" fill="#059669" font-size="9.5">系统知道什么</text>
+  <text x="40" y="406" fill="#94a3b8" font-size="9">先建地基</text>
+  <rect x="152" y="280" width="1008" height="200" rx="12" fill="#ecfdf5" stroke="#6ee7b7"/>
+
+  <rect x="168" y="296" width="238" height="168" rx="9" fill="#fff" stroke="#34d399"/>
+  <text x="182" y="316" fill="#065f46" font-size="12.5" font-weight="700">③ 全域信息感知与接入</text>
+  <text x="182" y="332" fill="#64748b" font-size="9.5">Universal Information Ingestion</text>
+  <rect x="182" y="344" width="104" height="30" rx="6" fill="#f0fdf4" stroke="#a7f3d0"/><text x="234" y="363" fill="#065f46" font-size="10" text-anchor="middle">文件 / 文档</text>
+  <rect x="294" y="344" width="96" height="30" rx="6" fill="#f0fdf4" stroke="#a7f3d0"/><text x="342" y="363" fill="#065f46" font-size="10" text-anchor="middle">文本 / 对话</text>
+  <rect x="182" y="382" width="104" height="30" rx="6" fill="#f0fdf4" stroke="#a7f3d0"/><text x="234" y="401" fill="#065f46" font-size="10" text-anchor="middle">网页 / 资讯</text>
+  <rect x="294" y="382" width="96" height="30" rx="6" fill="#f0fdf4" stroke="#a7f3d0"/><text x="342" y="401" fill="#065f46" font-size="10" text-anchor="middle">外部应用</text>
+  <rect x="182" y="420" width="104" height="30" rx="6" fill="#f0fdf4" stroke="#a7f3d0"/><text x="234" y="439" fill="#065f46" font-size="10" text-anchor="middle">多模态理解</text>
+  <rect x="294" y="420" width="96" height="30" rx="6" fill="#f0fdf4" stroke="#a7f3d0"/><text x="342" y="439" fill="#065f46" font-size="10" text-anchor="middle">预处理</text>
+  <rect x="374" y="302" width="26" height="15" rx="3" fill="#16a34a"/><text x="387" y="313" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P0</text>
+
+  <rect x="418" y="296" width="726" height="168" rx="9" fill="#fff" stroke="#34d399" stroke-width="1.6"/>
+  <text x="434" y="318" fill="#065f46" font-size="13.5" font-weight="700">② 个人世界模型　Personal World Model</text>
+  <text x="434" y="334" fill="#059669" font-size="10">统一认知底座：所有中心共享，上层只读、不跨层直连数据</text>
+  <rect x="1100" y="304" width="30" height="15" rx="3" fill="#16a34a"/><text x="1115" y="315" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P0</text>
+
+  <rect x="434" y="344" width="172" height="46" rx="7" fill="#f0fdf4" stroke="#a7f3d0"/>
+  <text x="446" y="362" fill="#065f46" font-size="11" font-weight="700">身份模型</text><text x="446" y="378" fill="#64748b" font-size="9">资料 · 经历 · 技能 · 偏好</text>
+  <rect x="616" y="344" width="172" height="46" rx="7" fill="#f0fdf4" stroke="#a7f3d0"/>
+  <text x="628" y="362" fill="#065f46" font-size="11" font-weight="700">实体管理</text><text x="628" y="378" fill="#64748b" font-size="9">人 · 组织 · 物 · 资产 · 目标</text>
+  <rect x="798" y="344" width="172" height="46" rx="7" fill="#f0fdf4" stroke="#a7f3d0"/>
+  <text x="810" y="362" fill="#065f46" font-size="11" font-weight="700">事实与来源 ★</text><text x="810" y="378" fill="#64748b" font-size="9">有效期 · 冲突 · 置信度</text>
+  <rect x="980" y="344" width="150" height="46" rx="7" fill="#f0fdf4" stroke="#a7f3d0"/>
+  <text x="992" y="362" fill="#065f46" font-size="11" font-weight="700">事件管理</text><text x="992" y="378" fill="#64748b" font-size="9">时间 · 对象 · 影响</text>
+
+  <rect x="434" y="400" width="172" height="46" rx="7" fill="#f0fdf4" stroke="#a7f3d0"/>
+  <text x="446" y="418" fill="#065f46" font-size="11" font-weight="700">关系网络</text><text x="446" y="434" fill="#64748b" font-size="9">实体·事件·目标·风险</text>
+  <rect x="616" y="400" width="172" height="46" rx="7" fill="#f0fdf4" stroke="#a7f3d0"/>
+  <text x="628" y="418" fill="#065f46" font-size="11" font-weight="700">知识库</text><text x="628" y="434" fill="#64748b" font-size="9">资料 · 摘要 · 标签 · 检索</text>
+  <rect x="798" y="400" width="172" height="46" rx="7" fill="#f0fdf4" stroke="#a7f3d0"/>
+  <text x="810" y="418" fill="#065f46" font-size="11" font-weight="700">长期记忆</text><text x="810" y="434" fill="#64748b" font-size="9">承诺 · 决策 · 计划 · 纠错</text>
+  <rect x="980" y="400" width="150" height="46" rx="7" fill="#f0fdf4" stroke="#a7f3d0"/>
+  <text x="992" y="418" fill="#065f46" font-size="11" font-weight="700">图谱可视化</text><text x="992" y="434" fill="#64748b" font-size="9">关联路径 · 状态变化</text>
+
+  <path d="M655,480 L655,490" stroke="#94a3b8" stroke-width="1.2" marker-end="url(#ar)"/>
+
+  <!-- ===== L3 智能引擎 ===== -->
+  <text x="40" y="546" fill="#3730a3" font-size="11.5" font-weight="700">L3 智能引擎</text>
+  <text x="40" y="562" fill="#6366f1" font-size="9.5">能替我做什么</text>
+  <rect x="152" y="492" width="1008" height="120" rx="12" fill="#eef2ff" stroke="#a5b4fc"/>
+
+  <rect x="168" y="504" width="238" height="92" rx="9" fill="#fff" stroke="#818cf8"/>
+  <text x="182" y="524" fill="#312e81" font-size="12.5" font-weight="700">④ 预测智能</text>
+  <text x="182" y="540" fill="#64748b" font-size="9.5">Predictive Intelligence</text>
+  <text x="182" y="560" fill="#334155" font-size="10.5">期限 · 冲突 · 到期 · 预算（现存）</text>
+  <text x="182" y="576" fill="#94a3b8" font-size="10.5">→ 目标进度 · 资源 · 异常 · 跨域</text>
+  <rect x="374" y="510" width="26" height="15" rx="3" fill="#2563eb"/><text x="387" y="521" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P1</text>
+
+  <rect x="420" y="504" width="238" height="92" rx="9" fill="#fff" stroke="#818cf8"/>
+  <text x="434" y="524" fill="#312e81" font-size="12.5" font-weight="700">⑤ 自适应规划</text>
+  <text x="434" y="540" fill="#64748b" font-size="9.5">Adaptive Life Planner</text>
+  <text x="434" y="560" fill="#334155" font-size="10.5">目标拆解 · 任务依赖 · 日程</text>
+  <text x="434" y="576" fill="#94a3b8" font-size="10.5">→ 时间块 · 冲突检测 · 自动重排</text>
+  <rect x="626" y="510" width="26" height="15" rx="3" fill="#d97706"/><text x="639" y="521" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P2</text>
+
+  <rect x="672" y="504" width="238" height="92" rx="9" fill="#fff" stroke="#818cf8"/>
+  <text x="686" y="524" fill="#312e81" font-size="12.5" font-weight="700">⑥ 个人决策智能</text>
+  <text x="686" y="540" fill="#64748b" font-size="9.5">Decision Intelligence</text>
+  <text x="686" y="560" fill="#334155" font-size="10.5">问题理解 · 方案生成 · 量化对比</text>
+  <text x="686" y="576" fill="#94a3b8" font-size="10.5">→ 情景模拟 · 敏感性 · 决策经验库</text>
+  <rect x="878" y="510" width="26" height="15" rx="3" fill="#2563eb"/><text x="891" y="521" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P1</text>
+
+  <rect x="924" y="504" width="220" height="92" rx="9" fill="#fff" stroke="#818cf8"/>
+  <text x="938" y="524" fill="#312e81" font-size="12.5" font-weight="700">⑦ 智能执行中枢</text>
+  <text x="938" y="540" fill="#64748b" font-size="9.5">Agent Orchestrator</text>
+  <text x="938" y="560" fill="#334155" font-size="10.5">意图 · 规划 · 工具 · L0–L2 授权</text>
+  <text x="938" y="576" fill="#94a3b8" font-size="10.5">→ 多 Agent 协同 · 自动化工作流</text>
+  <rect x="1112" y="510" width="26" height="15" rx="3" fill="#16a34a"/><text x="1125" y="521" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P0</text>
+
+  <path d="M655,612 L655,622" stroke="#94a3b8" stroke-width="1.2" marker-end="url(#ar)"/>
+
+  <!-- ===== L4 专业业务 ===== -->
+  <text x="40" y="678" fill="#854d0e" font-size="11.5" font-weight="700">L4 专业业务</text>
+  <text x="40" y="694" fill="#ca8a04" font-size="9.5">具体领域</text>
+  <rect x="152" y="620" width="1008" height="120" rx="12" fill="#fefce8" stroke="#fde68a"/>
+
+  <rect x="168" y="632" width="238" height="92" rx="9" fill="#fff" stroke="#fbbf24"/>
+  <text x="182" y="652" fill="#713f12" font-size="12.5" font-weight="700">⑧ 个人资产智能</text>
+  <text x="182" y="668" fill="#64748b" font-size="9.5">Asset Intelligence</text>
+  <text x="182" y="688" fill="#334155" font-size="10.5">设备 · 物品 · 凭证 · 订阅</text>
+  <text x="182" y="704" fill="#94a3b8" font-size="10.5">→ 预算 · 生命周期成本 · 更新建议</text>
+  <rect x="374" y="638" width="26" height="15" rx="3" fill="#2563eb"/><text x="387" y="649" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P1</text>
+
+  <rect x="420" y="632" width="238" height="92" rx="9" fill="#fff" stroke="#fbbf24"/>
+  <text x="434" y="652" fill="#713f12" font-size="12.5" font-weight="700">⑨ 数字安全与隐私</text>
+  <text x="434" y="668" fill="#64748b" font-size="9.5">Digital Guardian</text>
+  <text x="434" y="688" fill="#334155" font-size="10.5">可疑信息 · 隐私条款 · 权限</text>
+  <text x="434" y="704" fill="#94a3b8" font-size="10.5">→ 安全档案 · 跨事件关联 · 处置</text>
+  <rect x="626" y="638" width="26" height="15" rx="3" fill="#7c3aed"/><text x="639" y="649" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P3</text>
+
+  <rect x="672" y="632" width="238" height="92" rx="9" fill="#fff" stroke="#fbbf24"/>
+  <text x="686" y="652" fill="#713f12" font-size="12.5" font-weight="700">⑩ 现实环境智能</text>
+  <text x="686" y="668" fill="#64748b" font-size="9.5">Reality Intelligence</text>
+  <text x="686" y="688" fill="#334155" font-size="10.5">图片理解 · 物品识别 · 地点</text>
+  <text x="686" y="704" fill="#94a3b8" font-size="10.5">→ 现场事件 · 环境辅助决策</text>
+  <rect x="878" y="638" width="26" height="15" rx="3" fill="#7c3aed"/><text x="891" y="649" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P3</text>
+
+  <rect x="924" y="632" width="220" height="92" rx="9" fill="#fff" stroke="#fbbf24"/>
+  <text x="938" y="652" fill="#713f12" font-size="12.5" font-weight="700">⑪ 个人成长与研究</text>
+  <text x="938" y="668" fill="#64748b" font-size="9.5">Growth &amp; Research（18 子域）</text>
+  <text x="938" y="688" fill="#334155" font-size="10.5">学习档案 · 能力画像 · 情报</text>
+  <text x="938" y="704" fill="#94a3b8" font-size="10.5">→ 生活状态 · 人际关系（P3 拆分）</text>
+  <rect x="1112" y="638" width="26" height="15" rx="3" fill="#7c3aed"/><text x="1125" y="649" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P3</text>
+
+  <path d="M655,740 L655,750" stroke="#94a3b8" stroke-width="1.2" marker-end="url(#ar)"/>
+
+  <!-- ===== L5 系统治理 ===== -->
+  <text x="40" y="808" fill="#334155" font-size="11.5" font-weight="700">L5 系统治理</text>
+  <text x="40" y="824" fill="#94a3b8" font-size="9.5">谁在控制</text>
+  <rect x="152" y="748" width="1008" height="116" rx="12" fill="#f1f5f9" stroke="#cbd5e1"/>
+
+  <rect x="168" y="760" width="324" height="92" rx="9" fill="#fff" stroke="#94a3b8"/>
+  <text x="182" y="780" fill="#1e293b" font-size="12.5" font-weight="700">自动化工作流（第 16 章 → 挂中心⑦）</text>
+  <text x="182" y="798" fill="#64748b" font-size="9.5">定时 · 日期 · 事件 · 风险 · 条件触发</text>
+  <text x="182" y="818" fill="#334155" font-size="10.5">每日计划 · 周报 · 订阅检查 · 风险扫描</text>
+  <text x="182" y="834" fill="#94a3b8" font-size="10.5">暂停恢复 · 执行记录 · 效果分析</text>
+  <rect x="462" y="766" width="26" height="15" rx="3" fill="#d97706"/><text x="475" y="777" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P2</text>
+
+  <rect x="506" y="760" width="324" height="92" rx="9" fill="#fff" stroke="#94a3b8"/>
+  <text x="520" y="780" fill="#1e293b" font-size="12.5" font-weight="700">复盘与反馈（第 17 章 → 横切回路）</text>
+  <text x="520" y="798" fill="#64748b" font-size="9.5">日 / 周 / 月复盘 · 决策偏差</text>
+  <text x="520" y="818" fill="#334155" font-size="10.5">预期 vs 实际 · 经验积累</text>
+  <text x="520" y="834" fill="#94a3b8" font-size="10.5">→ 写回世界模型，调整规则与优先级</text>
+  <rect x="800" y="766" width="26" height="15" rx="3" fill="#d97706"/><text x="813" y="777" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P2</text>
+
+  <rect x="844" y="760" width="300" height="92" rx="9" fill="#fff" stroke="#94a3b8"/>
+  <text x="858" y="780" fill="#1e293b" font-size="12" font-weight="700">⑫ 控制与审计</text>
+  <text x="858" y="798" fill="#64748b" font-size="9.5">数据导出 / 删除 · 授权管理</text>
+  <text x="858" y="818" fill="#334155" font-size="10.5">Agent 执行与工具调用审计</text>
+  <text x="858" y="834" fill="#94a3b8" font-size="10.5">撤销 · 异常行为 · 个性化设置</text>
+  <rect x="1110" y="766" width="26" height="15" rx="3" fill="#2563eb"/><text x="1123" y="777" fill="#fff" font-size="9" font-weight="700" text-anchor="middle">P1</text>
+
+  <!-- ===== 横向支撑 ===== -->
+  <rect x="152" y="872" width="1008" height="46" rx="10" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="168" y="892" fill="#9a3412" font-size="11.5" font-weight="700">横向能力（贯穿全部层）</text>
+  <text x="168" y="908" fill="#c2410c" font-size="10.5">跨模块协同　·　统一权限与授权（L0–L2，可撤销）　·　user_id 数据隔离　·　证据与审计链　·　反馈进化</text>
+
+  <!-- 图例 -->
+  <g font-size="10">
+    <text x="40" y="950" fill="#475569" font-size="10.5" font-weight="700">阶段色标</text>
+    <rect x="112" y="941" width="11" height="11" rx="2" fill="#16a34a"/><text x="128" y="950" fill="#475569">P0 已交付</text>
+    <rect x="204" y="941" width="11" height="11" rx="2" fill="#2563eb"/><text x="220" y="950" fill="#475569">P1 冲刺中（至 12/15）</text>
+    <rect x="356" y="941" width="11" height="11" rx="2" fill="#d97706"/><text x="372" y="950" fill="#475569">P2 赛后 0–6 个月</text>
+    <rect x="496" y="941" width="11" height="11" rx="2" fill="#7c3aed"/><text x="512" y="950" fill="#475569">P3 6–18 个月</text>
+    <text x="636" y="950" fill="#94a3b8">P4（18 个月+）：外部授权操作 · 自进化 · 开放能力</text>
+  </g>
+  <text x="40" y="976" fill="#94a3b8" font-size="10">依赖方向单向向下：上层只通过世界模型读事实，不跨层直连数据。灰字为尚未交付的规划能力。</text>
+  <text x="1160" y="976" fill="#94a3b8" font-size="10" text-anchor="end">依据《NEXUS 完整产品功能说明书》19 章 / 84 域 · 见 docs/NEXUS-项目计划书.md</text>
+</svg>

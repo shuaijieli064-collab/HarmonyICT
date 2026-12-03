@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>NEXUS · 最终产品结构图</title>
+<style>
+  :root { color-scheme: light; }
+  body {
+    margin: 0; padding: 28px 24px 40px;
+    background: #f8fafc; color: #1e293b;
+    font-family: system-ui, "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+  h1 { font-size: 19px; margin: 0 0 6px; letter-spacing: .2px; }
+  p.sub { margin: 0 0 18px; font-size: 13px; color: #64748b; line-height: 1.7; }
+  .card {
+    background: #fff; border: 1px solid #e2e8f0; border-radius: 12px;
+    padding: 12px; box-shadow: 0 1px 2px rgba(15,23,42,.04);
+  }
+  img { display: block; width: 100%; height: auto; border-radius: 8px; }
+  .note { margin-top: 14px; font-size: 12.5px; color: #64748b; line-height: 1.8; }
+  .note b { color: #334155; }
+  code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>NEXUS · 最终产品结构图</h1>
+  <p class="sub">12 中心 · 5 层结构 · 5 阶段演进（P0 已交付 → P4 自主进化）　|　所有中心共享同一个个人世界模型</p>
+
+  <div class="card">
+    <img src="./nexus-product-structure.svg" alt="NEXUS 最终产品结构图">
+  </div>
+
+  <div class="note">
+    <b>读图方式</b>：自上而下五层 —— L0 交互入口 → L1 呈现层 → L2 认知底座 → L3 智能引擎 → L4 专业业务；L5 系统治理与橙色横条为横切能力。
+    依赖方向单向向下，上层只通过世界模型读取事实。<br>
+    <b>阶段色标</b>：绿色已交付 · 蓝色冲刺中（至 2026-12-15）· 橙色赛后 0–6 个月 · 紫色 6–18 个月 · 灰色文字为规划能力。<br>
+    <b>源文件</b>：<code>docs/nexus-product-structure.svg</code>　<b>文字说明</b>：<code>docs/NEXUS-项目计划书.md</code> 第 2 节。
+    若上图未显示，请直接打开同目录下的 <code>nexus-product-structure.svg</code>。
+  </div>
+</div>
+</body>
+</html>
