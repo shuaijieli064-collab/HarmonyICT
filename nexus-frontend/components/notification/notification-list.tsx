@@ -21,7 +21,7 @@ import type { NotificationItem } from "@/types";
 
 type LoadState =
   | { phase: "loading" }
-  | { phase: "error"; message: string }
+  | { phase: "error"; message: string; needLogin: boolean }
   | { phase: "ready"; items: NotificationItem[]; total: number; unreadTotal: number };
 
 function formatTime(value: string | null): string {
@@ -31,12 +31,14 @@ function formatTime(value: string | null): string {
 export default function NotificationList() {
   const [state, setState] = useState<LoadState>({ phase: "loading" });
   const [onlyUnread, setOnlyUnread] = useState(false);
+  /** 失败重试版本号：+1 触发 effect 重拉 */
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     const load = async (): Promise<LoadState> => {
       if (!isLoggedIn()) {
-        return { phase: "error", message: "请先登录后再查看通知" };
+        return { phase: "error", message: "请先登录后再查看通知", needLogin: true };
       }
       try {
         const [page, unread] = await Promise.all([
@@ -48,6 +50,7 @@ export default function NotificationList() {
         return {
           phase: "error",
           message: err instanceof Error ? err.message : "通知加载失败，请确认后端 8080 已启动",
+          needLogin: false,
         };
       }
     };
@@ -60,13 +63,14 @@ export default function NotificationList() {
           setState({
             phase: "error",
             message: err instanceof Error ? err.message : "通知加载失败，请确认后端 8080 已启动",
+            needLogin: false,
           });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [onlyUnread]);
+  }, [onlyUnread, refreshKey]);
 
   const handleRead = async (id: string) => {
     try {
@@ -116,9 +120,22 @@ export default function NotificationList() {
       >
         <div className="space-y-3 text-center">
           <p className="text-sm text-warning">{state.message}</p>
-          <Link href="/login" className="inline-block text-sm text-primary hover:underline">
-            前往登录 / 注册 →
-          </Link>
+          {state.needLogin ? (
+            <Link href="/login" className="inline-block text-sm text-primary hover:underline">
+              前往登录 / 注册 →
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setState({ phase: "loading" });
+                setRefreshKey((key) => key + 1);
+              }}
+              className="inline-block rounded-lg bg-primary/15 px-3 py-1.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/25"
+            >
+              重试
+            </button>
+          )}
         </div>
       </section>
     );

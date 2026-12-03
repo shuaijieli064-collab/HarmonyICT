@@ -5,6 +5,7 @@ import Link from "next/link";
 import { getIntelFeed, getIntelSummary } from "@/services/intel";
 import { useIsLoggedIn } from "@/hooks/use-auth";
 import { RISK_LEVEL_MAP } from "@/lib/constants";
+import { ErrorNotice, SkeletonRows } from "@/components/ui/states";
 import type { IntelFeedItem, IntelSummary } from "@/types";
 
 /** 情报中心面板（真实接口 GET /api/v1/intel）：
@@ -38,6 +39,8 @@ export default function IntelPanel() {
   const [page, setPage] = useState(1);
   const [feedType, setFeedType] = useState("all");
   const [error, setError] = useState<string | null>(null);
+  /** 失败重试版本号：+1 触发 effect 重拉（失败后不再停留在「加载中…」） */
+  const [refreshKey, setRefreshKey] = useState(0);
 
   /** 纯数据拉取（不含 setState），type/page 变化共用 */
   const fetchFeed = useCallback(async (targetPage: number, targetType: string) => {
@@ -66,7 +69,7 @@ export default function IntelPanel() {
     return () => {
       cancelled = true;
     };
-  }, [authed, fetchFeed, feedType, page]);
+  }, [authed, fetchFeed, feedType, page, refreshKey]);
 
   if (!authed) {
     return (
@@ -83,7 +86,16 @@ export default function IntelPanel() {
 
   return (
     <div className="space-y-6">
-      {error && <p className="rounded-lg bg-danger/15 px-4 py-2 text-sm text-danger">{error}</p>}
+      {error && (
+        <ErrorNotice
+          message={error}
+          compact
+          onRetry={() => {
+            setError(null);
+            setRefreshKey((key) => key + 1);
+          }}
+        />
+      )}
 
       <section aria-label="情报汇总" className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <div className="rounded-xl border border-secondary/10 bg-card p-4">
@@ -133,9 +145,9 @@ export default function IntelPanel() {
       </div>
 
       <section aria-label="情报流" className="space-y-3">
-        {items === null ? (
-          <p className="rounded-xl border border-secondary/10 bg-card p-6 text-sm text-muted">加载中…</p>
-        ) : items.length === 0 ? (
+        {items === null && !error ? (
+          <SkeletonRows rows={4} className="h-20 rounded-xl" />
+        ) : items === null ? null : items.length === 0 ? (
           <p className="rounded-xl border border-secondary/10 bg-card p-6 text-sm text-muted">
             近 30 天暂无动态
           </p>

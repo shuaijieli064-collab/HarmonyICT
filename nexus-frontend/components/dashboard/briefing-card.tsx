@@ -69,12 +69,16 @@ export default function BriefingCard({ briefing }: { briefing: BriefingResponse 
         </span>
       </div>
       <p className="mb-3 text-sm leading-relaxed text-content">{briefing.summary}</p>
-      {briefing.highlights.length > 0 && (
+      {briefing.highlights.length > 0 ? (
         <ul className="space-y-2">
           {briefing.highlights.map((highlight) => (
             <HighlightRow key={`${highlight.ruleCode}-${highlight.title}`} highlight={highlight} />
           ))}
         </ul>
+      ) : (
+        <p className="rounded-xl border border-secondary/10 bg-card p-4 text-sm text-muted">
+          今日无高亮：规则未命中且无任务截止与即将到期事实，继续保持
+        </p>
       )}
     </section>
   );
