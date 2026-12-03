@@ -10,6 +10,8 @@ import com.nexus.ai.LlmProvider;
 import com.nexus.ai.ask.AskAnswerGenerator;
 import com.nexus.ai.ask.AskTemplateRenderer;
 import com.nexus.ai.ask.EvidenceReranker;
+import com.nexus.ai.briefing.BriefingNarrationHighlight;
+import com.nexus.ai.briefing.BriefingNarrator;
 import com.nexus.ai.dto.LlmRequest;
 import com.nexus.ai.dto.ScoredEvidence;
 
@@ -55,6 +57,11 @@ public class MockLlmProvider implements LlmProvider {
                     .collect(java.util.stream.Collectors.joining(","));
             return new LlmRequest.LlmResponse("{\"order\":[" + order + "]}", "mock-rule-based", Map.of());
         }
+        if (BriefingNarrator.BRIEFING_NARRATE_TEMPLATE.equals(request.templateId())) {
+            // 简报语言组织：mock 模式只复述规则已给出的高亮与编号，不生成新事实
+            return new LlmRequest.LlmResponse(mockBriefingSummary(request),
+                    "mock-rule-based", Map.of());
+        }
         if (EXTRACTION_TEMPLATE.equals(request.templateId())) {
             Object sourceText = request.variables() == null ? null : request.variables().get("sourceText");
             Object sourceId = request.variables() == null ? null : request.variables().get("sourceId");
@@ -76,5 +83,32 @@ public class MockLlmProvider implements LlmProvider {
     private static List<ScoredEvidence> evidenceOf(LlmRequest request) {
         Object raw = request.variables() == null ? null : request.variables().get("evidenceItems");
         return raw instanceof List<?> list ? (List<ScoredEvidence>) list : List.of();
+    }
+
+    /** 调用方随请求携带的 narrationHighlights（List<BriefingNarrationHighlight>） */
+    @SuppressWarnings("unchecked")
+    private static List<BriefingNarrationHighlight> narrationHighlightsOf(LlmRequest request) {
+        Object raw = request.variables() == null ? null : request.variables().get("narrationHighlights");
+        return raw instanceof List<?> list ? (List<BriefingNarrationHighlight>) list : List.of();
+    }
+
+    /** mock 摘要：只取前两条高亮，编号来自输入，长度受 narrator 校验约束 */
+    private static String mockBriefingSummary(LlmRequest request) {
+        Object type = request.variables() == null ? null : request.variables().get("type");
+        String label = "weekly".equals(type) ? "本周" : "今天";
+        List<BriefingNarrationHighlight> items = narrationHighlightsOf(request);
+        if (items.isEmpty()) {
+            return label + "无待处理事项，一切正常。";
+        }
+        StringBuilder sb = new StringBuilder(label).append("需要关注 ").append(items.size()).append(" 项：");
+        for (int i = 0; i < Math.min(2, items.size()); i++) {
+            BriefingNarrationHighlight item = items.get(i);
+            if (i > 0) {
+                sb.append("；");
+            }
+            sb.append(item.title() == null ? "" : item.title())
+                    .append(" [").append(item.ruleCode() == null ? "" : item.ruleCode()).append("]");
+        }
+        return sb.append("。请优先处理高风险项。").toString();
     }
 }
