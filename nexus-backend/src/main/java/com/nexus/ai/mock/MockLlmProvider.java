@@ -73,6 +73,10 @@ public class MockLlmProvider implements LlmProvider {
         if (RISK_EXPLAIN_TEMPLATE.equals(request.templateId())) {
             String content = "该风险由固定规则命中产生，说明中的日期与金额均来自已入库事实，"
                     + "请按规则提示的时间窗口处理，避免错过关键节点。";
+            Object advice = request.variables() == null ? null : request.variables().get("adviceTemplate");
+            if (advice != null && !String.valueOf(advice).isBlank()) {
+                content += " " + String.valueOf(advice).strip();
+            }
             return new LlmRequest.LlmResponse(content, "mock-rule-based", Map.of());
         }
         return new LlmRequest.LlmResponse("{}", "mock-rule-based", Map.of());
