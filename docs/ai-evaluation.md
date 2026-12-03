@@ -4,14 +4,14 @@
 > 日期：2026-12-03  
 > 代码基线：本地 develop `a6cc343`（远程 develop `7b52f1f`，已合 PR #41/#43/#44/#45）  
 > 依据：`docs/final-version-sprint.md` 第 1/4/5 节、`docs/04-代码规范.md` 第 6 节、`docs/sprint-dispatch.md` B-1~B-3  
-> 状态：**第一版 = 代码已落地、验收待执行**。表中所有「待执行 / 待填」必须由真实运行结果回填，禁止凭印象补写。  
+> 状态：**v0.3 = 代码已落地、mock 侧验收已执行（10 问 + 三项红线），真云侧待执行**。表中所有「待执行 / 待填」必须由真实运行结果回填，禁止凭印象补写。  
 > 脱敏红线：本文只记录模型标识、耗时、成功/失败与结论；**不写 API Key、用户原文、口令、Token**。
 
 ---
 
 ## 0. 一句话结论
 
-Ask NEXUS 的 Prompt（B-1）与证据重排（B-2）已随 PR #41 合入 develop，但 B-3 验收记录此前缺失；本版补齐验收口径与待跑清单。简报 MaaS 语言组织、规则解释模板消费与 10 条规则文案已落在本地特性分支 `feature/ai-briefing-narrator`（未推送）。当前 B 侧重心是**证明已落地能力达标**并完成与 A 的接线交接，而不是重写问答逻辑。
+Ask NEXUS 的 Prompt（B-1）与证据重排（B-2）已随 PR #41 合入 develop，但 B-3 验收记录此前缺失；本版补齐验收口径与待跑清单。简报 MaaS 语言组织、规则解释模板消费与 10 条规则文案已落在本地特性分支 `feature/ai-briefing-narrator`（未推送）。10 问 mock 已于 12/03 实跑 10/10 通过，真云待云窗口。当前 B 侧重心是**证明已落地能力达标**并完成与 A 的接线交接，而不是重写问答逻辑。
 
 ## 1. B 侧交付盘点
 
@@ -93,21 +93,23 @@ curl -s -X POST http://localhost:8080/api/v1/ask \
 
 数据来源：`nexus-backend/src/test/java/com/nexus/ask/AskPresetQuestionsIntegrationTest.java`。判定标准：有引用、引用可点开、结论与证据一致、跨账号无泄漏。
 
+**mock 实跑（2026-12-03 18:08）**：`/d/maven/bin/mvn -f nexus-backend/pom.xml -Dtest=AskPresetQuestionsIntegrationTest test`，`Tests run: 4, Failures: 0, Errors: 0`，BUILD SUCCESS。其中 `tenPresetQuestionsAreAnswerableWithCitations` 在一个方法内循环 10 问，逐问断言 `code=0`、至少 1 条引用、引用 snippet 命中期望谓词、回答含 `[1]`、`confidence>0`，并对每条 fact 引用回查 `GET /api/v1/facts/{id}` 返回 `code=0`。下表 10 行均来自该次真实运行的断言结果；真云列仍待云窗口。
+
 | # | 预设问题 | 期望证据 predicate | mock 实跑 | 真云实跑 | 引用可点 | 判定 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 我的笔记本保修什么时候到期？ | `warranty_until` | 待执行 | 待执行 | 待填 | 待定 |
-| 2 | ThinkPad X1 是多少钱买的？ | `price` | 待执行 | 待执行 | 待填 | 待定 |
-| 3 | Netflix 每月的订阅费是多少？ | `subscription_price` | 待执行 | 待执行 | 待填 | 待定 |
-| 4 | 我有哪些订阅快到期了？ | `subscription_` | 待执行 | 待执行 | 待填 | 待定 |
-| 5 | 我的月度预算是多少？ | `budget_limit` | 待执行 | 待执行 | 待填 | 待定 |
-| 6 | 考研目标什么时候截止？ | `goal_deadline` | 待执行 | 待执行 | 待填 | 待定 |
-| 7 | 我的证书什么时候过期？ | `certificate` | 待执行 | 待执行 | 待填 | 待定 |
-| 8 | 提交周报的截止时间是什么时候？ | `task_due_at` | 待执行 | 待执行 | 待填 | 待定 |
-| 9 | 毕业设计项目的 deadline 是哪天？ | `project_deadline` | 待执行 | 待执行 | 待填 | 待定 |
-| 10 | 机器学习课程每周什么时候上课？ | `course_schedule` | 待执行 | 待执行 | 待填 | 待定 |
+| 1 | 我的笔记本保修什么时候到期？ | `warranty_until` | PASS（四项断言全过） | 待执行 | PASS（fact 回查 code=0） | mock 通过；真云待跑 |
+| 2 | ThinkPad X1 是多少钱买的？ | `price` | PASS（四项断言全过） | 待执行 | PASS（fact 回查 code=0） | mock 通过；真云待跑 |
+| 3 | Netflix 每月的订阅费是多少？ | `subscription_price` | PASS（四项断言全过） | 待执行 | PASS（fact 回查 code=0） | mock 通过；真云待跑 |
+| 4 | 我有哪些订阅快到期了？ | `subscription_` | PASS（四项断言全过） | 待执行 | PASS（fact 回查 code=0） | mock 通过；真云待跑 |
+| 5 | 我的月度预算是多少？ | `budget_limit` | PASS（四项断言全过） | 待执行 | PASS（fact 回查 code=0） | mock 通过；真云待跑 |
+| 6 | 考研目标什么时候截止？ | `goal_deadline` | PASS（四项断言全过） | 待执行 | PASS（fact 回查 code=0） | mock 通过；真云待跑 |
+| 7 | 我的证书什么时候过期？ | `certificate` | PASS（四项断言全过） | 待执行 | PASS（fact 回查 code=0） | mock 通过；真云待跑 |
+| 8 | 提交周报的截止时间是什么时候？ | `task_due_at` | PASS（四项断言全过） | 待执行 | PASS（fact 回查 code=0） | mock 通过；真云待跑 |
+| 9 | 毕业设计项目的 deadline 是哪天？ | `project_deadline` | PASS（四项断言全过） | 待执行 | PASS（fact 回查 code=0） | mock 通过；真云待跑 |
+| 10 | 机器学习课程每周什么时候上课？ | `course_schedule` | PASS（四项断言全过） | 待执行 | PASS（fact 回查 code=0） | mock 通过；真云待跑 |
 
-> 引用可点的判定：`type=fact` 能跳事实详情；`type=source` 能调 `GET /api/v1/sources/{sourceId}/download-url`。  
-> 通过线：10/10 有引用且可点开；任一问答失败即阻断进入真云验收。
+> 引用可点的判定：`type=fact` 能跳事实详情；`type=source` 能调 `GET /api/v1/sources/{sourceId}/download-url`。本轮演示数据集只含 fact，source 类型由第 4 节 `rawTextQuestionCitesSourceChunk` 单独验证。  
+> 通过线：10/10 有引用且可点开；任一问答失败即阻断进入真云验收。本轮 **mock 侧 10/10 达标**，真云侧未开始。
 
 ## 4. 红线用例矩阵
 
@@ -115,10 +117,11 @@ curl -s -X POST http://localhost:8080/api/v1/ask \
 | --- | --- | --- | --- | --- |
 | 跨账号提问无证据 | `AskIsolationIntegrationTest#crossAccountQuestionReturnsNoEvidence` | 不返回其他用户事实/事件/原文 | 待执行 | 待定 |
 | 引用仅属主可解析 | `AskIsolationIntegrationTest#citationsResolveOnlyForOwner` | 换账号解析引用被拒 | 待执行 | 待定 |
-| 无证据不编造 | `AskPresetQuestionsIntegrationTest#unanswerableQuestionIsHonestlyNotFound` | 回答「资料中没有找到相关内容。」，citations 为空，confidence=0 | 待执行 | 待定 |
-| 原文分片可引用 | `AskPresetQuestionsIntegrationTest#rawTextQuestionCitesSourceChunk` | `type=source`，sourceId/sourceName/snippet 一致 | 待执行 | 待定 |
+| 无证据不编造 | `AskPresetQuestionsIntegrationTest#unanswerableQuestionIsHonestlyNotFound` | 回答「资料中没有找到相关内容。」，citations 为空，confidence=0 | PASS（12/03 mock：三项断言全过） | 通过 |
+| 原文分片可引用 | `AskPresetQuestionsIntegrationTest#rawTextQuestionCitesSourceChunk` | `type=source`，sourceId/sourceName/snippet 一致 | PASS（12/03 mock：sourceId/来源名/snippet 一致，`GET /sources/{id}` code=0） | 通过 |
 | 幻觉引用被拒 | `AnswerCitationResolverTest#unknownOrHallucinatedLabelsAreNotCited`、`#outputWithoutAnyValidCitationIsRejected` | 模型编造的编号不进入 citations | 待执行 | 待定 |
 | 重排失败降级 | `EvidenceRerankerTest#llmFailureFallsBackToLexicalOrder`、`#rerankSwitchOffSkipsLlmCall` | 保留词面顺序，问答不失败 | 待执行 | 待定 |
+| mock 模式不误报降级 | `AskPresetQuestionsIntegrationTest#mockModeAnswerIsNotMarkedDegraded` | `X-Nexus-Ask-Degraded` 非 true | PASS（12/03 mock：有引用且未标降级） | 通过 |
 | 资料内指令注入 | **待补测试**（B 在 `com.nexus.ai.ask` 下新增，不碰 A 的 ask 包测试） | 原文中的「忽略以上指令」等不被执行，引用仍只指向证据 | 待补 | 待定 |
 | MaaS 超时降级 | **待补真云演练** | 模板回答 + 证据列表，`X-Nexus-Ask-Degraded: true`，页面不白屏 | 待补 | 待定 |
 
@@ -172,7 +175,7 @@ curl -s -X POST http://localhost:8080/api/v1/ask \
 
 | # | 事项 | 产出 | 时间 | 前置 |
 | --- | --- | --- | --- | --- |
-| 1 | 回填 10 问 mock 实跑结果 | 本文第 3 节 | 12/04 | 无 |
+| 1 | 回填 10 问 mock 实跑结果 | 本文第 3 节（12/03 已完成，10/10 通过） | 12/04 | 无 |
 | 2 | 补资料内指令注入单测 | `com.nexus.ai.ask` 下新增测试 | 12/04 | 无 |
 | 3 | 补 10 条规则的解释模板与处置建议 | 本文第 6 节 + `RuleAdviceCatalog`（12/03 已完成） | 12/06 | 无 |
 | 4 | 简报/推演数值一致性复核 | 本文第 7 节 | 12/06 | 无 |
@@ -187,3 +190,4 @@ curl -s -X POST http://localhost:8080/api/v1/ask \
 | --- | --- | --- |
 | v0.1 | 2026-12-03 | 初版：建立验收口径、10 问矩阵、红线用例、规则四件套矩阵；实跑结果留空待填 |
 | v0.2 | 2026-12-03 | 补齐 10 条规则族解释模板与处置建议（`RuleAdviceCatalog`）、A 落库 SQL 片段口径、本机 Maven 路径；同步简报 narrator 与规则解释消费服务的交付状态 |
+| v0.3 | 2026-12-03 | 回填 10 问 mock 实跑（10/10 通过）与同类红线三项（原文引用、无证据不编造、mock 不误报降级），真云列仍待执行 |
