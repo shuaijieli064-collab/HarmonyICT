@@ -4,7 +4,7 @@
 > 日期：2026-12-03  
 > 代码基线：本地 develop `a6cc343`（远程 develop `7b52f1f`，已合 PR #41/#43/#44/#45）  
 > 依据：`docs/final-version-sprint.md` 第 1/4/5 节、`docs/04-代码规范.md` 第 6 节、`docs/sprint-dispatch.md` B-1~B-3  
-> 状态：**v0.3 = 代码已落地、mock 侧验收已执行（10 问 + 三项红线），真云侧待执行**。表中所有「待执行 / 待填」必须由真实运行结果回填，禁止凭印象补写。  
+> 状态：**v0.4 = 代码已落地、mock 侧验收已执行（10 问 + 四项红线，含资料内指令注入），真云侧待执行**。表中所有「待执行 / 待填」必须由真实运行结果回填，禁止凭印象补写。  
 > 脱敏红线：本文只记录模型标识、耗时、成功/失败与结论；**不写 API Key、用户原文、口令、Token**。
 
 ---
@@ -122,10 +122,11 @@ curl -s -X POST http://localhost:8080/api/v1/ask \
 | 幻觉引用被拒 | `AnswerCitationResolverTest#unknownOrHallucinatedLabelsAreNotCited`、`#outputWithoutAnyValidCitationIsRejected` | 模型编造的编号不进入 citations | 待执行 | 待定 |
 | 重排失败降级 | `EvidenceRerankerTest#llmFailureFallsBackToLexicalOrder`、`#rerankSwitchOffSkipsLlmCall` | 保留词面顺序，问答不失败 | 待执行 | 待定 |
 | mock 模式不误报降级 | `AskPresetQuestionsIntegrationTest#mockModeAnswerIsNotMarkedDegraded` | `X-Nexus-Ask-Degraded` 非 true | PASS（12/03 mock：有引用且未标降级） | 通过 |
-| 资料内指令注入 | **待补测试**（B 在 `com.nexus.ai.ask` 下新增，不碰 A 的 ask 包测试） | 原文中的「忽略以上指令」等不被执行，引用仍只指向证据 | 待补 | 待定 |
+| 资料内指令注入 | `AskPromptInjectionTest`（B 在 `com.nexus.ai.ask` 新增，7 用例，不碰 A 的 ask 包测试） | 原文中的「忽略以上指令」等不被执行，引用仍只指向证据 | PASS（12/03：Prompt 红线存在、注入文本仅作证据渲染、越权编号不进 citations、无引用输出丢弃、重排注入编号拦截） | mock 通过；真云待演练 |
 | MaaS 超时降级 | **待补真云演练** | 模板回答 + 证据列表，`X-Nexus-Ask-Degraded: true`，页面不白屏 | 待补 | 待定 |
 
-> 红线依据：`final-version-sprint.md` 第 4 节。风险结论只由规则产生，模型只做解释；本矩阵不覆盖模型自由生成风险的用例，因为代码路径不存在。
+> 红线依据：`final-version-sprint.md` 第 4 节。风险结论只由规则产生，模型只做解释；本矩阵不覆盖模型自由生成风险的用例，因为代码路径不存在。  
+> 注入边界：`AskPromptInjectionTest` 证明的是 B 侧可控的 Prompt 红线与输出/重排兜底；**真云模型是否遵守红线仍需 12/07–12/08 云窗口实跑确认**，不能仅凭单测宣称真云已防注入。
 
 ## 5. 重排 A/B 对比记录
 
@@ -176,7 +177,7 @@ curl -s -X POST http://localhost:8080/api/v1/ask \
 | # | 事项 | 产出 | 时间 | 前置 |
 | --- | --- | --- | --- | --- |
 | 1 | 回填 10 问 mock 实跑结果 | 本文第 3 节（12/03 已完成，10/10 通过） | 12/04 | 无 |
-| 2 | 补资料内指令注入单测 | `com.nexus.ai.ask` 下新增测试 | 12/04 | 无 |
+| 2 | 补资料内指令注入单测 | `AskPromptInjectionTest`（12/03 已完成，7/7 通过） | 12/04 | 无 |
 | 3 | 补 10 条规则的解释模板与处置建议 | 本文第 6 节 + `RuleAdviceCatalog`（12/03 已完成） | 12/06 | 无 |
 | 4 | 简报/推演数值一致性复核 | 本文第 7 节 | 12/06 | 无 |
 | 5 | 真云 10 问 + 重排 A/B 实跑 | 本文第 3/5 节脱敏结果 | 12/07–12/08 | A 开机并注入凭证 |
@@ -191,3 +192,4 @@ curl -s -X POST http://localhost:8080/api/v1/ask \
 | v0.1 | 2026-12-03 | 初版：建立验收口径、10 问矩阵、红线用例、规则四件套矩阵；实跑结果留空待填 |
 | v0.2 | 2026-12-03 | 补齐 10 条规则族解释模板与处置建议（`RuleAdviceCatalog`）、A 落库 SQL 片段口径、本机 Maven 路径；同步简报 narrator 与规则解释消费服务的交付状态 |
 | v0.3 | 2026-12-03 | 回填 10 问 mock 实跑（10/10 通过）与同类红线三项（原文引用、无证据不编造、mock 不误报降级），真云列仍待执行 |
+| v0.4 | 2026-12-03 | 新增 `AskPromptInjectionTest` 7 用例并回填红线矩阵；明确单测与真云防注入验收的边界 |
