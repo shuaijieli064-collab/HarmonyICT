@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useId, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { cn, formatSize } from "@/lib/utils";
 import { FACT_STATUS_MAP, UPLOAD_ACCEPT, UPLOAD_MAX_SIZE_MB } from "@/lib/constants";
 import { pollExtraction, uploadFile, validateUploadFile } from "@/services/upload";
@@ -109,6 +110,21 @@ export default function UploadPanel() {
     if (e.dataTransfer.files.length > 0) startUpload(e.dataTransfer.files);
   };
 
+  /** 移除已完成/失败的上传条目：清 files/results/errors 三处关联数据（进行中不可移除，避免轮询句柄悬空） */
+  const removeFile = (id: string) => {
+    setFiles((prev) => prev.filter((item) => item.id !== id));
+    setResults((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
   const STATUS_TEXT: Record<UploadFileItem["status"], string> = {
     pending: "等待中",
     uploading: "上传中",
@@ -167,15 +183,28 @@ export default function UploadPanel() {
               <p className="truncate text-sm font-semibold text-content">{file.name}</p>
               <p className="text-xs text-muted">{formatSize(file.size)}</p>
             </div>
-            <span
-              className={cn(
-                "shrink-0 text-xs",
-                file.status === "failed" && "text-danger",
-                file.status === "done" && "text-success"
+            <div className="flex shrink-0 items-center gap-1.5">
+              <span
+                className={cn(
+                  "text-xs",
+                  file.status === "failed" && "text-danger",
+                  file.status === "done" && "text-success"
+                )}
+              >
+                {STATUS_TEXT[file.status]}
+              </span>
+              {(file.status === "done" || file.status === "failed") && (
+                <button
+                  type="button"
+                  onClick={() => removeFile(file.id)}
+                  aria-label={`移除 ${file.name}`}
+                  title="移除该条目"
+                  className="rounded-md p-1 text-muted transition-colors hover:text-danger"
+                >
+                  <X size={14} strokeWidth={1.75} aria-hidden="true" />
+                </button>
               )}
-            >
-              {STATUS_TEXT[file.status]}
-            </span>
+            </div>
           </div>
           {(file.status === "uploading" || file.status === "extracting") && (
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-base">
