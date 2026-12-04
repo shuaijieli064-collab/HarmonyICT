@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { History } from "lucide-react";
 import { createEntity, getFactHistory, listEntities, listFacts, parseEntityAttributes } from "@/services/world";
@@ -12,6 +12,7 @@ import type { Entity, EntityType, Fact } from "@/types";
 /** 世界模型面板（真实接口）：实体列表 + 创建表单 + 事实列表。
  * 创建实体重名返回契约 20104，界面区分提示「已存在同名实体」；
  * 事实列表用于联调时核对抽取轮询的落库结果（confidence/factStatus）。
+ * highlightFactId：简报证据跳转携带，事实列表命中则滚动定位 + 高亮。
  */
 
 const ENTITY_TYPE_OPTIONS: EntityType[] = ["person", "asset", "event", "document", "org"];
@@ -23,12 +24,13 @@ function formatAttributes(entity: Entity): string {
   return entries.map(([key, value]) => `${key}: ${String(value)}`).join(" · ");
 }
 
-export default function WorldPanel() {
+export default function WorldPanel({ highlightFactId = null }: { highlightFactId?: string | null }) {
   const authed = useIsLoggedIn();
   const [entities, setEntities] = useState<Entity[] | null>(null);
   const [facts, setFacts] = useState<Fact[] | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [historyById, setHistoryById] = useState<Record<string, Fact[]>>({});
+  const highlightRef = useRef<HTMLLIElement | null>(null);
 
   /** 展开/收起事实历史版本（扩展 B 组：链式失效保留的 superseded 行按时间倒序） */
   const toggleHistory = useCallback(async (factId: string) => {
@@ -82,6 +84,14 @@ export default function WorldPanel() {
       cancelled = true;
     };
   }, [authed, fetchEntities, fetchFacts]);
+
+  /** 简报证据跳转定位：事实加载完成且命中 highlightFactId 时滚动到该事实 */
+  useEffect(() => {
+    if (!highlightFactId || facts === null) return;
+    if (facts.some((fact) => fact.id === highlightFactId)) {
+      highlightRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [highlightFactId, facts]);
 
   if (!authed) {
     return (
@@ -239,8 +249,16 @@ export default function WorldPanel() {
             {facts.map((fact) => {
               const status = FACT_STATUS_MAP[fact.factStatus];
               const historyOpen = historyId === fact.id;
+              const highlighted = fact.id === highlightFactId;
               return (
-                <li key={fact.id} className="card-flat rounded-xl p-3">
+                <li
+                  key={fact.id}
+                  ref={highlighted ? highlightRef : undefined}
+                  aria-current={highlighted ? "true" : undefined}
+                  className={`card-flat rounded-xl p-3 transition-shadow ${
+                    highlighted ? "ring-2 ring-primary/60" : ""
+                  }`}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-sm text-content">

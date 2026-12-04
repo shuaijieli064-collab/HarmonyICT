@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { NAV_ITEMS } from "@/lib/constants";
 import { navIconOf } from "@/lib/icons";
 import { useIsLoggedIn, useUsername } from "@/hooks/use-auth";
-import { clearAuth } from "@/services/auth";
+import { logout } from "@/services/auth";
 import { getUnreadCount } from "@/services/notifications";
 import ThemeToggle from "@/components/layout/theme-toggle";
 
@@ -100,7 +100,10 @@ export default function SideNav() {
             </p>
             <button
               type="button"
-              onClick={() => clearAuth()}
+              onClick={() => {
+                // 调服务端登出（token 入黑名单），finally 内本地登录态必清（auth.ts 语义）
+                void logout();
+              }}
               className="flex items-center gap-1.5 text-muted transition-colors hover:text-danger"
             >
               <LogOut size={13} strokeWidth={1.75} aria-hidden="true" />

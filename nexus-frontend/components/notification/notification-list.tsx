@@ -8,6 +8,7 @@ import { notificationCategoryIconOf } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 import { MotionItem, MotionList } from "@/components/ui/motion";
 import { isLoggedIn } from "@/services/auth";
+import { AuthExpiredError } from "@/lib/http";
 import {
   listNotifications,
   markAllNotificationsRead,
@@ -45,6 +46,9 @@ export default function NotificationList() {
         ]);
         return { phase: "ready", items: page.records, total: page.total, unreadTotal: unread.total };
       } catch (err) {
+        if (err instanceof AuthExpiredError) {
+          return { phase: "error", message: "登录已失效，请重新登录后再查看通知" };
+        }
         return {
           phase: "error",
           message: err instanceof Error ? err.message : "通知加载失败，请确认后端 8080 已启动",
