@@ -5,6 +5,7 @@ import Link from "next/link";
 import { RISK_LEVEL_MAP } from "@/lib/constants";
 import { getWeeklyReport } from "@/services/reports";
 import { isLoggedIn } from "@/services/auth";
+import { AuthExpiredError } from "@/lib/http";
 import type { WeeklyReport } from "@/types";
 
 /** 周报数据区（体量扩充第二波）：报告期概览 + 每日趋势条形 + 代表性风险。
@@ -41,6 +42,9 @@ export default function WeeklyReportPanel() {
       try {
         return { phase: "ready", report: await getWeeklyReport(days) };
       } catch (err) {
+        if (err instanceof AuthExpiredError) {
+          return { phase: "error", message: "登录已失效，请重新登录后再查看报告" };
+        }
         return {
           phase: "error",
           message: err instanceof Error ? err.message : "报告加载失败，请确认后端 8080 已启动",

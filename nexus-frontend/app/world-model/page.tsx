@@ -8,8 +8,14 @@ export const metadata: Metadata = { title: "世界模型 · NEXUS" };
 
 /** 世界模型页（真实接口）：实体关系图谱（ECharts 力导向，含同源/事件/风险关系边）、
  * 实体列表与创建（重名 20104 提示）、最近事实（联调核对抽取落库）、CSV 导出。
+ * 简报证据链接跳转携带 ?factId=：事实列表命中则滚动定位 + 高亮对应事实。
  */
-export default function WorldModelPage() {
+export default async function WorldModelPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ factId?: string }>;
+}) {
+  const { factId } = await searchParams;
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -30,7 +36,7 @@ export default function WorldModelPage() {
         <h2 className="text-base font-semibold text-content">实体关系图谱</h2>
         <EntityGraph />
       </section>
-      <WorldPanel />
+      <WorldPanel highlightFactId={factId ?? null} />
     </div>
   );
 }
