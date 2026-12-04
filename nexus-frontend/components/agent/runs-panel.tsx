@@ -228,7 +228,11 @@ export default function RunsPanel() {
           <p className="text-sm text-muted">暂无执行记录，先在上方发起一条</p>
         ) : (
           runs.map((run) => {
-            const status = RUN_STATUS_TEXT[run.status];
+            // 后端返回枚举外状态时兜底展示，避免 undefined 取属性导致整页崩溃
+            const status = RUN_STATUS_TEXT[run.status] ?? {
+              label: run.status,
+              className: "bg-secondary/15 text-muted",
+            };
             const isActive = detail?.run.id === run.id;
             return (
               <div

@@ -247,8 +247,8 @@ export default function SimulationPanel() {
                 ) : (
                   result.resolvedRisks.map((risk) => (
                     <p key={risk.ruleCode} className="text-xs text-secondary">
-                      <span className={`${RISK_LEVEL_MAP[risk.level as RiskLevel].text} ${RISK_LEVEL_MAP[risk.level as RiskLevel].bg}`}>
-                        [{RISK_LEVEL_MAP[risk.level as RiskLevel].label}]
+                      <span className={`${RISK_LEVEL_MAP[risk.level as RiskLevel]?.text ?? "text-muted"} ${RISK_LEVEL_MAP[risk.level as RiskLevel]?.bg ?? "bg-secondary/20"}`}>
+                        [{RISK_LEVEL_MAP[risk.level as RiskLevel]?.label ?? risk.level}]
                       </span>{" "}
                       {risk.title}
                     </p>
@@ -262,8 +262,8 @@ export default function SimulationPanel() {
                 ) : (
                   result.introducedRisks.map((risk) => (
                     <p key={risk.ruleCode} className="text-xs text-secondary">
-                      <span className={`${RISK_LEVEL_MAP[risk.level as RiskLevel].text} ${RISK_LEVEL_MAP[risk.level as RiskLevel].bg}`}>
-                        [{RISK_LEVEL_MAP[risk.level as RiskLevel].label}]
+                      <span className={`${RISK_LEVEL_MAP[risk.level as RiskLevel]?.text ?? "text-muted"} ${RISK_LEVEL_MAP[risk.level as RiskLevel]?.bg ?? "bg-secondary/20"}`}>
+                        [{RISK_LEVEL_MAP[risk.level as RiskLevel]?.label ?? risk.level}]
                       </span>{" "}
                       {risk.title}
                     </p>
