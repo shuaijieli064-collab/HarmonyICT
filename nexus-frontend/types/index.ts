@@ -51,7 +51,7 @@ export interface RiskItem {
 export interface AgentTask {
   id: string;
   title: string;
-  status: "running" | "waiting_auth" | "done" | "failed";
+  status: "running" | "waiting_auth" | "done" | "failed" | "cancelled";
   updatedAt: string;
 }
 

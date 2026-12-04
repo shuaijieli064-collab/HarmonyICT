@@ -74,7 +74,13 @@ function toRiskItem(risk: Risk): RiskItem {
 /** run 状态 → Agent 任务卡状态（契约 8 后端枚举 running/succeeded/failed/cancelled） */
 function toAgentTask(run: AgentRun): AgentTask {
   const status: AgentTask["status"] =
-    run.status === "running" ? "running" : run.status === "succeeded" ? "done" : "failed";
+    run.status === "running"
+      ? "running"
+      : run.status === "succeeded"
+        ? "done"
+        : run.status === "cancelled"
+          ? "cancelled"
+          : "failed";
   return {
     id: run.id,
     title: run.intent,

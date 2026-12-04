@@ -213,7 +213,7 @@ export default function RiskList() {
                   解决
                 </button>
                 <span className="ml-auto text-xs text-muted">
-                  {RISK_LEVEL_MAP[risk.level as RiskLevel].label}
+                  {RISK_LEVEL_MAP[risk.level as RiskLevel]?.label ?? risk.level}
                 </span>
               </div>
               {expandedId === risk.id && (

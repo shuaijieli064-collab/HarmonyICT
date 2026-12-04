@@ -26,5 +26,6 @@ export async function downloadCsv(dataset: ExportDataset, fileName?: string): Pr
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  // 延迟释放，避免浏览器尚未开始下载就 revoke（对齐 services/sources.ts 的 saveBlob 写法）
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
