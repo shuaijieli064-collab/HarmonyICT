@@ -59,7 +59,9 @@ export default function UploadPanel() {
           setError(invalidReason);
           continue;
         }
-        const id = crypto.randomUUID();
+        // crypto.randomUUID 仅在安全上下文（HTTPS/localhost）可用，非安全上下文下兜底生成
+        const id =
+          crypto.randomUUID?.() ?? `upl-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
         setFiles((prev) => [
           ...prev,
           { id, name: file.name, size: file.size, progress: 0, status: "uploading" },
@@ -207,7 +209,15 @@ export default function UploadPanel() {
               <p className="text-xs text-secondary">
                 抽取完成：<span className="text-content">{results[file.id].length} 条事实</span>
               </p>
-              {results[file.id].map((fact) => (
+              {results[file.id].map((fact) => {
+                // 后端返回映射外状态时兜底展示，避免 undefined 取属性导致整页崩溃
+                const factStatusMeta =
+                  FACT_STATUS_MAP[fact.factStatus] ?? {
+                    label: fact.factStatus,
+                    text: "text-muted",
+                    bg: "bg-secondary/20",
+                  };
+                return (
                 <div key={fact.id} className="rounded-lg bg-base p-3 text-xs leading-relaxed">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-content">
@@ -217,11 +227,11 @@ export default function UploadPanel() {
                     <span
                       className={cn(
                         "shrink-0 rounded-full px-2 py-0.5",
-                        FACT_STATUS_MAP[fact.factStatus].bg,
-                        FACT_STATUS_MAP[fact.factStatus].text
+                        factStatusMeta.bg,
+                        factStatusMeta.text
                       )}
                     >
-                      {FACT_STATUS_MAP[fact.factStatus].label}
+                      {factStatusMeta.label}
                     </span>
                   </div>
                   <p className="mt-1 text-muted">
@@ -229,7 +239,8 @@ export default function UploadPanel() {
                     {fact.evidence ? ` · ${fact.evidence}` : ""}
                   </p>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
