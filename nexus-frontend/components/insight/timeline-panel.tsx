@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { insightTimeline, type TimelineItem } from "@/services/insight";
 import { useIsLoggedIn } from "@/hooks/use-auth";
 import { RISK_LEVEL_MAP } from "@/lib/constants";
+import { ErrorNotice, LoginPromptBlock, SkeletonRows } from "@/components/ui/states";
 import type { RiskLevel } from "@/types";
 
 const KIND_MAP: Record<string, { label: string; className: string }> = {
@@ -17,13 +18,18 @@ export default function TimelinePanel() {
   const authed = useIsLoggedIn();
   const [items, setItems] = useState<TimelineItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** 失败重试版本号：+1 触发 effect 重拉 */
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     if (!authed) return;
     let cancelled = false;
     insightTimeline(30)
       .then((data) => {
-        if (!cancelled) setItems(data.items);
+        if (!cancelled) {
+          setItems(data.items);
+          setError(null);
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -33,18 +39,26 @@ export default function TimelinePanel() {
     return () => {
       cancelled = true;
     };
-  }, [authed]);
+  }, [authed, refreshKey]);
 
   if (!authed) {
-    return <p className="text-sm text-warning">请先登录后查看未来时间线</p>;
+    return <LoginPromptBlock hint="请先登录后查看未来时间线" />;
   }
 
   if (error) {
-    return <p className="text-sm text-danger">{error}</p>;
+    return (
+      <ErrorNotice
+        message={error}
+        onRetry={() => {
+          setError(null);
+          setRefreshKey((key) => key + 1);
+        }}
+      />
+    );
   }
 
   if (items === null) {
-    return <p className="text-sm text-muted">正在投影未来 30 天…</p>;
+    return <SkeletonRows rows={4} className="h-12 rounded-lg" />;
   }
 
   return (

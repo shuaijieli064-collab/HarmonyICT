@@ -7,6 +7,7 @@ import { listEntities, listFacts } from "@/services/world";
 import { simulateDecision, type SimulationResponse, type SimulationScenario } from "@/services/insight";
 import { useIsLoggedIn } from "@/hooks/use-auth";
 import { CHART_BASE, CHART_COLORS, RISK_LEVEL_MAP } from "@/lib/constants";
+import { ErrorNotice } from "@/components/ui/states";
 import type { Entity, RiskLevel } from "@/types";
 
 /** 四场景切换配置（P1-1：cancel/keep 原有 + delay_goal/increase_budget 新增） */
@@ -28,6 +29,8 @@ export default function SimulationPanel() {
   const [result, setResult] = useState<SimulationResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 候选实体失败重试版本号：+1 触发 effect 重拉（失败后下拉框不再停留在「加载中…」） */
+  const [refreshKey, setRefreshKey] = useState(0);
 
   /** 可推演实体 = 拥有 subscription_price 事实的实体 */
   const loadCandidates = useCallback(async (): Promise<Entity[]> => {
@@ -57,7 +60,7 @@ export default function SimulationPanel() {
     return () => {
       cancelled = true;
     };
-  }, [authed, loadCandidates]);
+  }, [authed, loadCandidates, refreshKey]);
 
   /** 推演结果变化时渲染 12 个月投影曲线（动态 import 避免 SSR 引用 window） */
   useEffect(() => {
@@ -134,7 +137,8 @@ export default function SimulationPanel() {
           onChange={(event) => setSelectedId(event.target.value)}
           className="rounded-lg border border-secondary/20 bg-card px-3 py-1.5 text-sm text-content"
         >
-          {candidates === null && <option>加载中…</option>}
+          {candidates === null && !error && <option>加载中…</option>}
+          {candidates === null && error && <option value="">候选加载失败</option>}
           {candidates !== null && candidates.length === 0 && <option value="">无可推演订阅</option>}
           {(candidates ?? []).map((entity) => (
             <option key={entity.id} value={entity.id}>
@@ -169,7 +173,18 @@ export default function SimulationPanel() {
         <span className="text-xs text-muted">只读沙盘，不产生真实风险</span>
       </div>
 
-      {error && <p className="text-sm text-danger">{error}</p>}
+      {error &&
+        (candidates === null ? (
+          <ErrorNotice
+            message={error}
+            onRetry={() => {
+              setError(null);
+              setRefreshKey((key) => key + 1);
+            }}
+          />
+        ) : (
+          <p className="text-sm text-danger">{error}</p>
+        ))}
       {candidates !== null && candidates.length === 0 && (
         <p className="rounded-xl border border-secondary/10 bg-card p-4 text-sm text-muted">
           暂无可推演的订阅实体：需同时存在实体与 subscription_price 事实

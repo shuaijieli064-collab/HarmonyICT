@@ -5,6 +5,7 @@ import type { EChartsType } from "echarts";
 import { CHART_COLORS } from "@/lib/constants";
 import { getRiskTrend } from "@/services/risks";
 import { useIsLoggedIn } from "@/hooks/use-auth";
+import { LoginPromptBlock } from "@/components/ui/states";
 import type { RiskTrendPoint } from "@/types";
 
 /** 风险趋势折线图（扩展 B 组）：近 7/14/30 天 open 风险等级分布快照。
@@ -116,7 +117,14 @@ export default function RiskTrend() {
     };
   }, [state]);
 
-  if (!authed) return null;
+  if (!authed) {
+    return (
+      <section aria-label="风险趋势">
+        <h2 className="mb-3 text-base font-semibold text-content">风险趋势</h2>
+        <LoginPromptBlock hint="请先登录后查看风险趋势" />
+      </section>
+    );
+  }
 
   return (
     <section aria-label="风险趋势" className="space-y-3">

@@ -6,6 +6,7 @@ import { createRun, executeRun, authorizeRun, revokeRun, getRunDetail, listRuns 
 import { listTasks } from "@/services/tasks";
 import AuditTimeline from "@/components/agent/audit-timeline";
 import { useIsLoggedIn } from "@/hooks/use-auth";
+import { ErrorNotice, SkeletonRows } from "@/components/ui/states";
 import { FACT_STATUS_MAP } from "@/lib/constants";
 import type { AgentActionLog, AgentRun, Fact, RunDetail } from "@/types";
 
@@ -67,6 +68,8 @@ export default function RunsPanel() {
   const [revokingLogId, setRevokingLogId] = useState<string | null>(null);
   /** 审计时间线刷新版本号：授权/刷新执行详情后 +1，触发时间线重新拉取分页接口 */
   const [auditRefreshKey, setAuditRefreshKey] = useState(0);
+  /** 执行记录失败重试版本号：+1 触发 effect 重拉（失败后不再停留在「正在加载…」） */
+  const [runsRefreshKey, setRunsRefreshKey] = useState(0);
 
   /** 纯数据拉取（不含 setState），供事件处理器与 effect 复用 */
   const fetchRuns = useCallback(async (): Promise<AgentRun[]> => {
@@ -96,7 +99,7 @@ export default function RunsPanel() {
     return () => {
       cancelled = true;
     };
-  }, [authed, fetchRuns, showError]);
+  }, [authed, fetchRuns, showError, runsRefreshKey]);
 
   if (!authed) {
     return (
@@ -217,14 +220,25 @@ export default function RunsPanel() {
         </div>
       </section>
 
-      {error && <p className="text-sm text-danger">{error}</p>}
+      {error &&
+        (runs === null ? (
+          <ErrorNotice
+            message={error}
+            onRetry={() => {
+              setError(null);
+              setRunsRefreshKey((key) => key + 1);
+            }}
+          />
+        ) : (
+          <p className="text-sm text-danger">{error}</p>
+        ))}
       {notice && <p className="text-sm text-success">{notice}</p>}
 
       <section aria-label="执行记录列表" className="space-y-3">
         <h2 className="text-base font-semibold text-content">执行记录</h2>
-        {runs === null ? (
-          <p className="text-sm text-muted">正在加载…</p>
-        ) : runs.length === 0 ? (
+        {runs === null && !error ? (
+          <SkeletonRows rows={3} className="h-16 rounded-xl" />
+        ) : runs === null ? null : runs.length === 0 ? (
           <p className="text-sm text-muted">暂无执行记录，先在上方发起一条</p>
         ) : (
           runs.map((run) => {
