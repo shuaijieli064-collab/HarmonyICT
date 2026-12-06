@@ -56,7 +56,8 @@ Set-Content -Path $tmpDemo -Value $raw -Encoding UTF8 -NoNewline
 Write-Step "续费日期动态化: $($dynamicDates -join ' / ')"
 
 $upload = Invoke-RestMethod -Uri "$BaseUrl/api/v1/sources/upload" -Method Post -Headers $headers `
-    -Form @{ file = Get-Item $tmpDemo }
+    -Form @{ file = "$tmpDemo;type=text/plain" }
+if ($upload.code -ne 0) { throw "上传失败: $($upload.message)" }
 Write-Step "上传资料 sourceId=$($upload.data.sourceId)"
 $deadline = (Get-Date).AddSeconds(60)
 do {

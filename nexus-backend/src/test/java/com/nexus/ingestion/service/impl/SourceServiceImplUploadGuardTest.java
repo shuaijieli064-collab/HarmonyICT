@@ -116,6 +116,15 @@ class SourceServiceImplUploadGuardTest {
     }
 
     @Test
+    void plainTextWithOctetStreamPasses() {
+        // 兼容性：pwsh/.NET HttpClient 等客户端上传文本文件默认发 octet-stream，
+        // 与 pdf/docx/xlsx 的 octet-stream 兜底口径一致（pwsh seed 脚本实际踩坑 30102）
+        service.upload(7L, file("note.txt", "application/octet-stream", "hello".getBytes()));
+
+        verify(storageProvider).store(any(Long.class), any(String.class), any(byte[].class));
+    }
+
+    @Test
     void nullContentTypeWithTextExtensionIsRejected() {
         // 双保险：contentType 缺失且不是文本白名单可容忍场景 → 拒绝（扩展名 txt 允许缺省媒体类型除外）
         BizException ex = assertThrows(BizException.class,
