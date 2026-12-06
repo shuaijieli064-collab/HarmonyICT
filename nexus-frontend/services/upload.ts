@@ -4,7 +4,8 @@
  *   超时后查来源详情区分「抽取失败（status=failed）」与「仍在解析」。
  */
 
-import { request } from "@/lib/http";
+import { request, API_BASE_URL } from "@/lib/http";
+import { clearAuth, TOKEN_EXPIRED_CODES } from "@/services/auth";
 import { UPLOAD_ACCEPT, UPLOAD_MAX_SIZE, UPLOAD_MAX_SIZE_MB } from "@/lib/constants";
 import type { Fact } from "@/types";
 
@@ -45,13 +46,17 @@ export function validateUploadFile(file: File): string | null {
   return null;
 }
 
+/** 上传超时（毫秒）：大文件弱网兜底，超时后 XHR 中止并给出明确提示 */
+const UPLOAD_TIMEOUT_MS = 120000;
+
 /** 契约 4.1：上传 multipart，XHR 实现（fetch 无法上报上传进度） */
 function requestUpload(file: File, onProgress: ProgressCallback): Promise<UploadResponse> {
   return new Promise((resolve, reject) => {
     const form = new FormData();
     form.append("file", file);
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", new URL("/api/v1/sources/upload", process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080"));
+    xhr.open("POST", new URL("/api/v1/sources/upload", API_BASE_URL));
+    xhr.timeout = UPLOAD_TIMEOUT_MS;
 
     const token = window.localStorage.getItem("nexus_token");
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
@@ -70,6 +75,10 @@ function requestUpload(file: File, onProgress: ProgressCallback): Promise<Upload
         };
         if (envelope.code === 0 && envelope.data) {
           resolve(envelope.data);
+        } else if (TOKEN_EXPIRED_CODES.has(envelope.code)) {
+          // 令牌失效与 http.ts 口径一致：清除本地登录态再抛错
+          clearAuth();
+          reject(new Error(envelope.message || "登录已失效，请重新登录"));
         } else {
           reject(new Error(envelope.message || "上传失败"));
         }
@@ -78,6 +87,10 @@ function requestUpload(file: File, onProgress: ProgressCallback): Promise<Upload
       }
     });
     xhr.addEventListener("error", () => reject(new Error("网络异常，请检查后端服务是否可用")));
+    xhr.addEventListener("timeout", () =>
+      reject(new Error("上传超时，请检查网络后重试（大文件建议在稳定网络环境上传）"))
+    );
+    xhr.addEventListener("abort", () => reject(new Error("上传已中止")));
     xhr.send(form);
   });
 }

@@ -15,6 +15,7 @@ import { listRuns } from "@/services/agent";
 import { getDashboardSummary, getHealthScore } from "@/services/dashboard";
 import { getBriefing } from "@/services/briefing";
 import { isLoggedIn } from "@/services/auth";
+import { AuthExpiredError } from "@/lib/http";
 import { USE_MOCK_FALLBACK } from "@/lib/constants";
 import { MOCK_ACTIONS, MOCK_GOALS } from "@/mock/dashboard";
 import HealthGauge from "@/components/dashboard/health-gauge";
@@ -141,6 +142,9 @@ export default function DashboardData() {
           briefing,
         };
       } catch (err) {
+        if (err instanceof AuthExpiredError) {
+          return { phase: "error", message: "登录已失效，请重新登录后再查看驾驶舱数据" };
+        }
         return {
           phase: "error",
           message: err instanceof Error ? err.message : "数据加载失败，请确认后端 8080 已启动",
