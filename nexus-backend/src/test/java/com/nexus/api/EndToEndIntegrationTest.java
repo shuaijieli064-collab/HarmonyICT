@@ -27,6 +27,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -54,14 +55,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class EndToEndIntegrationTest {
 
+    // 为什么日期动态生成：写死日期会随真实时间推移失效（renewal 过期后规则不再触发，简报高亮为空），
+    // 续费日取 3 天后确保落入 7 天到期窗口，风险扫描与简报高亮断言保持确定性
     private static final String SUBSCRIPTION_TEXT = """
             订阅确认单
             您已开通云盘会员（按月自动续费）
             销售方：某某云服务有限公司
             金额：¥30.00
-            下次续费日期：2026-12-05
+            下次续费日期：%s
             月度预算：¥50
-            """;
+            """.formatted(LocalDate.now().plusDays(3));
 
     @Autowired
     private MockMvc mockMvc;
