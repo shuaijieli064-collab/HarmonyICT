@@ -1,6 +1,12 @@
 spring:
   application:
     name: nexus-backend
+  # P0-1：multipart 大小限制（契约 4.1 ≤20MB）。不配置时 Spring 默认 1MB/10MB，
+  # 超限在进入业务代码前被容器拒绝落兜底 500；request 留出表单字段余量
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 25MB
   # 默认关闭 Flyway：local/H2 仍由 db/schema.sql 初始化，避免与基线脚本冲突；仅 prod profile 开启
   flyway:
     enabled: false

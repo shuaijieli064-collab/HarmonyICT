@@ -2,6 +2,7 @@ package com.nexus.auth.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.nexus.auth.JwtTokenProvider;
+import com.nexus.auth.TokenBlacklist;
 import com.nexus.auth.dto.AuthResponse;
 import com.nexus.auth.dto.LoginRequest;
 import com.nexus.auth.dto.RegisterRequest;
@@ -12,7 +13,7 @@ import com.nexus.user.entity.User;
 import com.nexus.user.mapper.UserMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.redis.core.StringRedisTemplate;
+
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -28,19 +29,17 @@ public class AuthServiceImpl implements AuthService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthServiceImpl.class);
 
-    private static final String LOGOUT_KEY_PREFIX = "nexus:auth:logout:";
-
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider tokenProvider;
-    private final StringRedisTemplate redisTemplate;
+    private final TokenBlacklist tokenBlacklist;
 
     public AuthServiceImpl(UserMapper userMapper, PasswordEncoder passwordEncoder,
-                           JwtTokenProvider tokenProvider, StringRedisTemplate redisTemplate) {
+                           JwtTokenProvider tokenProvider, TokenBlacklist tokenBlacklist) {
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.tokenProvider = tokenProvider;
-        this.redisTemplate = redisTemplate;
+        this.tokenBlacklist = tokenBlacklist;
     }
 
     @Override
@@ -86,10 +85,11 @@ public class AuthServiceImpl implements AuthService {
             var claims = tokenProvider.parse(token);
             long ttlSeconds = Math.max(1,
                     (claims.getExpiration().getTime() - System.currentTimeMillis()) / 1000);
-            redisTemplate.opsForValue().set(LOGOUT_KEY_PREFIX + token, "1", Duration.ofSeconds(ttlSeconds));
+            // P0-2：黑名单统一交给 TokenBlacklist（Redis 优先 + 内存兜底），过滤器侧同步查询，登出闭环生效
+            tokenBlacklist.add(token, Duration.ofSeconds(ttlSeconds));
             log.info("令牌已加入退出黑名单: userId={}", claims.getSubject());
         } catch (Exception e) {
-            // Redis 不可用或 token 已过期：退出属于低风险操作，降级不阻断
+            // token 已过期或解析失败：登出属于低风险操作，降级不阻断
             log.warn("退出黑名单写入降级: {}", e.getMessage());
         }
     }
