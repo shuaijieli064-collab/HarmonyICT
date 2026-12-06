@@ -11,6 +11,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
@@ -46,6 +47,14 @@ public class GlobalExceptionHandler {
         // 请求体缺失/JSON 语法错误/编码错误都归为参数不合法，避免占用 90000 掩盖真实问题
         log.warn("请求体解析失败: {}", e.getMessage());
         return Result.fail(ResultCode.PARAM_INVALID, "请求体格式错误，请使用 UTF-8 编码的合法 JSON");
+    }
+
+    /** P0-1：multipart 超限在容器层被拒，映射契约 30103（文件超过大小限制）而非兜底 500 */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    @ResponseStatus(HttpStatus.OK)
+    public Result<Void> handleMaxUpload(MaxUploadSizeExceededException e) {
+        log.warn("上传文件超过大小限制: {}", e.getMessage());
+        return Result.fail(ResultCode.FILE_TOO_LARGE, "文件超过 20MB 大小限制，请压缩后重新上传");
     }
 
     /** 无匹配路由：Spring 6.1+ 抛 NoResourceFoundException，应返回 404 而非 500。 */

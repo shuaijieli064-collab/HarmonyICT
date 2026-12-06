@@ -1,5 +1,8 @@
 package com.nexus.auth;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexus.common.result.Result;
+import com.nexus.common.result.ResultCode;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
@@ -8,11 +11,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
@@ -27,9 +32,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
 
     private final JwtTokenProvider tokenProvider;
+    private final TokenBlacklist tokenBlacklist;
+    private final ObjectMapper objectMapper;
 
-    public JwtAuthenticationFilter(JwtTokenProvider tokenProvider) {
+    public JwtAuthenticationFilter(JwtTokenProvider tokenProvider, TokenBlacklist tokenBlacklist,
+                                   ObjectMapper objectMapper) {
         this.tokenProvider = tokenProvider;
+        this.tokenBlacklist = tokenBlacklist;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -38,7 +48,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String header = request.getHeader("Authorization");
         if (header != null && header.startsWith("Bearer ")) {
             try {
-                Claims claims = tokenProvider.parse(header.substring(7));
+                String token = header.substring(7);
+                Claims claims = tokenProvider.parse(token);
+                // P0-2 认证闭环：登出后的 token 立即失效（不再等到 JWT 自然过期）。
+                // 401 + 契约 10103（令牌无效或已过期），与前端 TOKEN_EXPIRED_CODES 兼容口径一致。
+                if (tokenBlacklist.isBlacklisted(token)) {
+                    log.debug("JWT 已登出黑名单命中，拒绝: userId={}", claims.getSubject());
+                    writeUnauthorized(response);
+                    return;
+                }
                 Long userId = Long.valueOf(claims.getSubject());
                 UsernamePasswordAuthenticationToken authentication =
                         new UsernamePasswordAuthenticationToken(userId, null, List.of());
@@ -56,5 +74,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             // 线程池复用，必须清理避免用户上下文串号（数据隔离红线）
             UserContext.clear();
         }
+    }
+
+    private void writeUnauthorized(HttpServletResponse response) throws IOException {
+        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.getWriter().write(objectMapper.writeValueAsString(Result.fail(ResultCode.AUTH_TOKEN_INVALID)));
     }
 }

@@ -1,6 +1,7 @@
 package com.nexus.auth;
 
 import jakarta.servlet.http.HttpServletResponse;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -41,7 +42,8 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http, JwtTokenProvider tokenProvider) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http, JwtTokenProvider tokenProvider,
+                                           TokenBlacklist tokenBlacklist, ObjectMapper objectMapper) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
                 // 端到端联调：C 的 http.ts 以完整 URL 直连后端（API_BASE_URL=localhost:8080），
@@ -58,7 +60,7 @@ public class SecurityConfig {
                         .authenticationEntryPoint((request, response, e) ->
                                 response.sendError(HttpServletResponse.SC_UNAUTHORIZED)))
                 // 只在安全链内构造，避免过滤器被 Boot 重复注册到全局链（见过滤器类注释）
-                .addFilterBefore(new JwtAuthenticationFilter(tokenProvider),
+                .addFilterBefore(new JwtAuthenticationFilter(tokenProvider, tokenBlacklist, objectMapper),
                         UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
@@ -76,6 +78,9 @@ public class SecurityConfig {
         // 收紧为实际需要的请求头：JWT 走 Authorization，JSON 走 Content-Type，
         // Accept/Origin 为浏览器常规头；不再用 "*" 全放开（安全面收敛）。
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin"));
+        // P0-3：必须暴露 Ask 降级标记头（与 AskController.DEGRADED_HEADER 保持一致），
+        // 否则跨域场景下浏览器 JS 读不到该自定义头，前端降级提示链路断裂
+        config.setExposedHeaders(List.of("X-Nexus-Ask-Degraded"));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);
         return source;
