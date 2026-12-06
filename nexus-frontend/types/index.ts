@@ -73,6 +73,7 @@ export interface UploadFileItem {
   size: number;
   progress: number;
   status: UploadStatus;
+  /** 后端分配的来源 ID（上传成功后回填，失败重试轮询时复用） */
   sourceId?: string;
 }
 
