@@ -23,6 +23,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -35,7 +36,22 @@ public class SourceServiceImpl implements SourceService {
     private static final Logger log = LoggerFactory.getLogger(SourceServiceImpl.class);
 
     private static final long MAX_FILE_SIZE = 20L * 1024 * 1024;
-    private static final Set<String> ALLOWED_EXTENSIONS = Set.of("pdf", "docx", "xlsx", "txt", "md", "png", "jpg");
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of("pdf", "docx", "xlsx", "txt", "md", "png", "jpg", "jpeg");
+    /**
+     * P1-5 双保险：扩展名 → 期望 Content-Type 白名单（客户端可伪造 contentType，此处拦截明显错配；
+     * octet-stream 兜底：docx/xlsx 等二进制格式部分客户端不识别时以此上传）。
+     */
+    private static final Map<String, Set<String>> EXPECTED_CONTENT_TYPES = Map.of(
+            "pdf", Set.of("application/pdf", "application/octet-stream"),
+            "docx", Set.of("application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "application/octet-stream"),
+            "xlsx", Set.of("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "application/octet-stream"),
+            "txt", Set.of("text/plain"),
+            "md", Set.of("text/plain", "text/markdown"),
+            "png", Set.of("image/png", "application/octet-stream"),
+            "jpg", Set.of("image/jpeg", "application/octet-stream"),
+            "jpeg", Set.of("image/jpeg", "application/octet-stream"));
     /** 不支持预签名的存储实现回退到该路径（SourceController content 端点），只返回相对路径不拼主机名 */
     private static final String CONTENT_PATH_PATTERN = "/api/v1/sources/%d/content";
 
@@ -63,6 +79,8 @@ public class SourceServiceImpl implements SourceService {
         if (!ALLOWED_EXTENSIONS.contains(ext)) {
             throw new BizException(ResultCode.FILE_TYPE_UNSUPPORTED);
         }
+        // P1-5 双保险第一层：contentType 与扩展名白名单比对，错配即拒（伪装扩展名上传任意内容）
+        verifyContentType(ext, file.getContentType());
 
         byte[] content;
         try {
@@ -70,6 +88,8 @@ public class SourceServiceImpl implements SourceService {
         } catch (IOException e) {
             throw new BizException(ResultCode.FILE_STORE_FAILED, "文件内容读取失败");
         }
+        // P1-5 双保险第二层：图片类按魔数校验真实内容（.exe 改名 .png/.jpeg 被拒）
+        verifyImageMagicBytes(ext, content);
         String storageKey = storageProvider.store(userId, fileName, content);
 
         Instant now = Instant.now();
@@ -140,6 +160,28 @@ public class SourceServiceImpl implements SourceService {
     private String extensionOf(String fileName) {
         int dot = fileName == null ? -1 : fileName.lastIndexOf('.');
         return dot < 0 ? "" : fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
+    private void verifyContentType(String ext, String contentType) {
+        Set<String> expected = EXPECTED_CONTENT_TYPES.get(ext);
+        if (expected == null || contentType == null
+                || !expected.contains(contentType.toLowerCase(Locale.ROOT))) {
+            throw new BizException(ResultCode.FILE_TYPE_UNSUPPORTED, "文件内容类型与扩展名不匹配: " + ext);
+        }
+    }
+
+    private void verifyImageMagicBytes(String ext, byte[] content) {
+        if ("png".equals(ext)) {
+            if (content.length < 8 || (content[0] & 0xFF) != 0x89 || content[1] != 0x50
+                    || content[2] != 0x4E || content[3] != 0x47) {
+                throw new BizException(ResultCode.FILE_TYPE_UNSUPPORTED, "文件内容不是合法的 PNG 图片");
+            }
+        } else if ("jpg".equals(ext) || "jpeg".equals(ext)) {
+            if (content.length < 3 || (content[0] & 0xFF) != 0xFF
+                    || (content[1] & 0xFF) != 0xD8 || (content[2] & 0xFF) != 0xFF) {
+                throw new BizException(ResultCode.FILE_TYPE_UNSUPPORTED, "文件内容不是合法的 JPEG 图片");
+            }
+        }
     }
 
     private String sha256Hex(byte[] content) {

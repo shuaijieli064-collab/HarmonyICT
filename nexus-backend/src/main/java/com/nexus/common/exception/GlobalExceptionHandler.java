@@ -6,13 +6,18 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+
+import jakarta.validation.ConstraintViolationException;
 
 /**
  * 全局异常处理。
@@ -55,6 +60,35 @@ public class GlobalExceptionHandler {
     public Result<Void> handleMaxUpload(MaxUploadSizeExceededException e) {
         log.warn("上传文件超过大小限制: {}", e.getMessage());
         return Result.fail(ResultCode.FILE_TOO_LARGE, "文件超过 20MB 大小限制，请压缩后重新上传");
+    }
+
+    /** P1-4：参数校验类异常统一映射 90001，不再落兜底 500（?page=abc、缺必填参、媒体类型、约束校验） */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    @ResponseStatus(HttpStatus.OK)
+    public Result<Void> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        log.warn("参数类型不匹配: {}", e.getMessage());
+        return Result.fail(ResultCode.PARAM_INVALID, "参数类型不合法: " + e.getName());
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    @ResponseStatus(HttpStatus.OK)
+    public Result<Void> handleMissingParam(MissingServletRequestParameterException e) {
+        log.warn("缺少必填参数: {}", e.getParameterName());
+        return Result.fail(ResultCode.PARAM_INVALID, "缺少必填参数: " + e.getParameterName());
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    @ResponseStatus(HttpStatus.OK)
+    public Result<Void> handleMediaType(HttpMediaTypeNotSupportedException e) {
+        log.warn("不支持的媒体类型: {}", e.getContentType());
+        return Result.fail(ResultCode.PARAM_INVALID, "不支持的请求媒体类型，请使用 application/json");
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    @ResponseStatus(HttpStatus.OK)
+    public Result<Void> handleConstraintViolation(ConstraintViolationException e) {
+        log.warn("参数约束校验失败: {}", e.getMessage());
+        return Result.fail(ResultCode.PARAM_INVALID, "参数校验失败");
     }
 
     /** 无匹配路由：Spring 6.1+ 抛 NoResourceFoundException，应返回 404 而非 500。 */

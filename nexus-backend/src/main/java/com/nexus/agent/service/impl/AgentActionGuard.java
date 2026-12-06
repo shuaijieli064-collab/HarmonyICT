@@ -40,6 +40,14 @@ public class AgentActionGuard {
             throw new BizException(ResultCode.PARAM_INVALID,
                     "动作级别与能力目录不一致: " + actionType + " 应为 " + tool.level());
         }
+        // P1-7：update_fact 必须携带合法 factId，缺省会让编排器审计构建 Long.valueOf("null")
+        // 抛 NumberFormatException，整个 run 被标 failed；先于空 payload 短路判定
+        if ("update_fact".equals(actionType)) {
+            Long requiredFactId = toLong(payload == null ? null : payload.get("factId"));
+            if (requiredFactId == null) {
+                throw new BizException(ResultCode.PARAM_INVALID, "update_fact 动作缺少合法 factId");
+            }
+        }
         if (payload == null || payload.isEmpty()) {
             return;
         }
