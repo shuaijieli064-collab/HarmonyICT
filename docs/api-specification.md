@@ -13,7 +13,7 @@
 | 认证方式 | `Authorization: Bearer <token>`；除 `POST /auth/register`、`POST /auth/login`、健康检查外全部必需 |
 | 响应包裹 | 所有接口返回 `Result<T>`：`{ "code": 0, "message": "成功", "data": ..., "timestamp": "2026-11-21T08:00:00Z" }` |
 | 成功码 | `code = 0`；非 0 一律视为失败（HTTP 层业务错误也返回 200，仅系统级错误返回 5xx） |
-| 时间格式 | ISO 8601 UTC，如 `2026-11-21T08:00:00Z` |
+| 时间格式 | ISO 8601 UTC，如 `2026-11-21T08:00:00Z`。**C1 拍板（2026-12-06）**：时间字段按 UTC ISO-8601 字符串口径传输与展示，前端演示期按字符串截断展示（不做本地时区转换）；全链路 seed/抽取/展示已按此口径自洽 |
 | 分页请求 | `page`（从 1 开始）、`pageSize`（默认 20，最大 100） |
 | 分页响应 | `data: { "records": [...], "total": 123, "page": 1, "pageSize": 20 }` |
 | 字段命名 | 小驼峰；禁止前端传 `userId` 参数 —— 服务端一律从 JWT 上下文解析 |
@@ -27,7 +27,7 @@
 | 10101 | 用户名或密码错误 | 认证 |
 | 10102 | 用户名已存在 | 认证 |
 | 10103 | 令牌无效或已过期 | 认证 |
-| 10104 | 令牌已过期 | 认证 |
+| 10104 | 令牌已过期 | 认证。**C3 拍板（2026-12-06）**：过期与无效统一返回 10103（前端 TOKEN_EXPIRED_CODES 已兼容三码），10104 保留枚举暂不使用 |
 | 10105 | 未登录或令牌缺失 | 认证 |
 | 20101 | 实体不存在 | 世界模型 |
 | 20102 | 事实不存在 | 世界模型 |
@@ -250,7 +250,7 @@ Query：`page`、`pageSize`、`status`（可选：pending/parsing/parsed/failed�
 | `DELETE /api/v1/tasks/{id}` | 删除 |
 
 `status` 合法流转：`todo → in_progress → done`；`todo/in_progress → cancelled`；非法流转返回 `50102`。
-`priority`：0 普通 / 1 重要 / 2 紧急；写入接口 `sourceType`：`manual / risk / agent`。DDL 枚举于 2026-11-23 预留 `extracted`，待 tasks 自动落库时开放写入。
+`priority`：0 普通 / 1 重要 / 2 紧急；写入接口 `sourceType`：`manual / risk / agent`。**C4 拍板（2026-12-06）**：API 层不开放 `extracted`（抽取来源的事实走抽取管线而非任务创建），DDL CHECK 随 P2 批次收紧为 3 值并同步 schema.sql / init-postgres.sql / migration。
 任务响应含 `riskId` / `relatedFactId`（溯源字段，可能为 null）。
 
 ## 8. Agent 执行记录（阶段三实现）
