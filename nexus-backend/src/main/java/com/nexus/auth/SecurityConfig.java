@@ -1,10 +1,14 @@
 package com.nexus.auth;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexus.common.result.Result;
+import com.nexus.common.result.ResultCode;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -16,6 +20,8 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 
@@ -55,14 +61,27 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/auth/register", "/api/v1/auth/login",
                                 "/api/v1/health", "/actuator/health").permitAll()
                         .anyRequest().authenticated())
-                // 未认证统一返回 401，与契约错误码 10105 对齐（默认入口点是 403）
+                // 未认证统一返回 401 + 契约 Result JSON（10105），不再 sendError 空体：
+                // 空体让前端 response.json() 解析失败（显示"响应解析失败"）且无法识别认证失效跳登录
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint((request, response, e) ->
-                                response.sendError(HttpServletResponse.SC_UNAUTHORIZED)))
+                                writeAuthEntryPoint(request, response, objectMapper)))
                 // 只在安全链内构造，避免过滤器被 Boot 重复注册到全局链（见过滤器类注释）
                 .addFilterBefore(new JwtAuthenticationFilter(tokenProvider, tokenBlacklist, objectMapper),
                         UsernamePasswordAuthenticationFilter.class);
         return http.build();
+    }
+
+    /**
+     * 认证入口点：401 + 契约 Result JSON（10105 未登录或令牌缺失）。
+     * 前端 TOKEN_EXPIRED_CODES 含 10105，收到后清除本地凭证并引导重新登录。
+     */
+    static void writeAuthEntryPoint(HttpServletRequest request, HttpServletResponse response,
+                                    ObjectMapper objectMapper) throws IOException {
+        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.getWriter().write(objectMapper.writeValueAsString(Result.fail(ResultCode.AUTH_UNAUTHORIZED)));
     }
 
     /**
