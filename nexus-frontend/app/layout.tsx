@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import SideNav from "@/components/layout/side-nav";
 import MobileNav from "@/components/layout/mobile-nav";
 import MotionProvider from "@/components/ui/motion-provider";
+import ServiceWorkerRegister from "@/components/pwa/service-worker-register";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -33,6 +34,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {/* 环境极光：大尺度光斑缓慢漂移（z-index:-1，不拦截交互） */}
         <div className="aurora" aria-hidden="true" />
         <MotionProvider>
+          {/* PWA Service Worker 注册（仅生产构建，dev 下跳过） */}
+          <ServiceWorkerRegister />
           <div className="flex min-h-screen">
             <SideNav />
             <div className="flex min-w-0 flex-1 flex-col">
