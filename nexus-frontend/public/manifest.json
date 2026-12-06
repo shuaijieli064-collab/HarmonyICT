@@ -1,4 +1,5 @@
 {
+  "id": "/",
   "name": "NEXUS · 个人资料智能管家",
   "short_name": "NEXUS",
   "description": "上传资料，AI 抽取结构化事实，构建个人世界模型，主动发现风险，授权生成行动。",
