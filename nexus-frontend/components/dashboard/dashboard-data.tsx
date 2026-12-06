@@ -9,6 +9,7 @@ import AgentTaskCard from "@/components/dashboard/agent-task-card";
 import GoalProgressCard from "@/components/dashboard/goal-progress";
 import TodayActions from "@/components/dashboard/today-actions";
 import BriefingCard from "@/components/dashboard/briefing-card";
+import WelcomeHero from "@/components/dashboard/welcome-hero";
 import { listEvents } from "@/services/world";
 import { listRisks } from "@/services/risks";
 import { listRuns } from "@/services/agent";
@@ -193,6 +194,10 @@ export default function DashboardData() {
           </div>
         </section>
       );
+    }
+    // 未登录：渲染产品欢迎区（能力速览 + 登录 CTA），登录后该区块被真实数据面板替换
+    if (state.phase === "error" && state.needLogin) {
+      return <WelcomeHero />;
     }
     return (
       <section
