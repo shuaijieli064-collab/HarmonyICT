@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Network } from "lucide-react";
 import WorldPanel from "@/components/world/world-panel";
@@ -9,8 +10,24 @@ export const metadata: Metadata = { title: "世界模型 · NEXUS" };
 /** 世界模型页（真实接口）：实体关系图谱（ECharts 力导向，含同源/事件/风险关系边）、
  * 实体列表与创建（重名 20104 提示）、最近事实（联调核对抽取落库）、CSV 导出。
  * 简报证据链接跳转携带 ?factId=：事实列表命中则滚动定位 + 高亮对应事实。
+ *
+ * 为什么包 Suspense：项目启用 nextConfig.cacheComponents（Next.js 16），
+ * await searchParams 属于运行时数据，必须推迟到 Suspense 边界内读取，
+ * 否则 next build 静态预渲染报 "uncached or runtime data during prerendering" 直接失败。
  */
-export default async function WorldModelPage({
+export default function WorldModelPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ factId?: string }>;
+}) {
+  return (
+    <Suspense fallback={<WorldModelSkeleton />}>
+      <WorldModelContent searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function WorldModelContent({
   searchParams,
 }: {
   searchParams: Promise<{ factId?: string }>;
@@ -37,6 +54,15 @@ export default async function WorldModelPage({
         <EntityGraph />
       </section>
       <WorldPanel highlightFactId={factId ?? null} />
+    </div>
+  );
+}
+
+function WorldModelSkeleton() {
+  return (
+    <div className="space-y-6" aria-busy="true">
+      <div className="h-9 w-40 rounded bg-surface" />
+      <div className="h-64 rounded-lg bg-surface" />
     </div>
   );
 }
