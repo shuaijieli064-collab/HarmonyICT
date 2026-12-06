@@ -47,8 +47,8 @@ public class SourceServiceImpl implements SourceService {
                     "application/octet-stream"),
             "xlsx", Set.of("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     "application/octet-stream"),
-            "txt", Set.of("text/plain"),
-            "md", Set.of("text/plain", "text/markdown"),
+            "txt", Set.of("text/plain", "application/octet-stream"),
+            "md", Set.of("text/plain", "text/markdown", "application/octet-stream"),
             "png", Set.of("image/png", "application/octet-stream"),
             "jpg", Set.of("image/jpeg", "application/octet-stream"),
             "jpeg", Set.of("image/jpeg", "application/octet-stream"));
