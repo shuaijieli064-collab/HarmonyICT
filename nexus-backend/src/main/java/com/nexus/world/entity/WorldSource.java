@@ -41,6 +41,10 @@ public class WorldSource {
 
     private String status;
 
+    /** P2-13：抽取失败原因（前端可见，成功/进行中为 NULL） */
+    @TableField("fail_reason")
+    private String failReason;
+
     @TableField("created_at")
     private Instant createdAt;
 
@@ -149,5 +153,13 @@ public class WorldSource {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public String getFailReason() {
+        return failReason;
+    }
+
+    public void setFailReason(String failReason) {
+        this.failReason = failReason;
     }
 }

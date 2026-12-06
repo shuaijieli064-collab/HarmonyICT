@@ -17,6 +17,7 @@ import com.nexus.world.mapper.WorldEventMapper;
 import com.nexus.world.mapper.WorldFactMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -160,7 +161,14 @@ public class RiskAnalysisPipelineService {
         risk.setStatus("open");
         risk.setCreatedAt(now);
         risk.setUpdatedAt(now);
-        riskMapper.insert(risk);
+        try {
+            riskMapper.insert(risk);
+        } catch (DuplicateKeyException e) {
+            // P2-8：check-then-act 并发窗口由部分唯一索引兜底，同键风险已被并发写入时静默放弃
+            log.info("风险幂等竞态：同键风险已被并发写入，跳过 ruleCode={} entityId={}",
+                    detected.ruleCode(), detected.entityId());
+            return 0;
+        }
 
         List<Long> evidenceFactIds = detected.evidenceFactIds();
         if (evidenceFactIds != null) {

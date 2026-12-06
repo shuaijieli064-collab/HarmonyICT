@@ -6,6 +6,7 @@ import com.nexus.world.dto.FactResponse;
 import com.nexus.world.entity.WorldFact;
 import com.nexus.world.mapper.WorldEntityMapper;
 import com.nexus.world.mapper.WorldFactMapper;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -41,6 +42,15 @@ class WorldFactServiceImplTest {
     private WorldEntityMapper entityMapper;
 
     private WorldFactServiceImpl service;
+
+    @BeforeAll
+    static void initTableInfo() {
+        // 纯单测无 MyBatis 容器：update/create 的 LambdaUpdateWrapper 需要 WorldFact 列元信息
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(
+                        new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
+                WorldFact.class);
+    }
 
     @BeforeEach
     void setUp() {

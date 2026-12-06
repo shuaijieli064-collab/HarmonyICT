@@ -1,6 +1,7 @@
 package com.nexus.task.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.nexus.common.exception.BizException;
 import com.nexus.common.result.PageResult;
@@ -128,9 +129,19 @@ public class TaskServiceImpl implements TaskService {
             throw new BizException(ResultCode.TASK_STATE_INVALID,
                     "非法状态流转: " + task.getStatus() + " → " + targetStatus);
         }
-        task.setStatus(targetStatus);
+        // P2-12：条件更新（where status=读到的旧值）——并发下后到的 cancelled 不得覆盖已成功的 done，
+        // 抢不到（0 行）报 50102；读到的 task.setStatus 在校验与更新之间可能已过期
         task.setUpdatedAt(Instant.now());
-        taskMapper.updateById(task);
+        int updated = taskMapper.update(null, new LambdaUpdateWrapper<Task>()
+                .eq(Task::getId, task.getId())
+                .eq(Task::getUserId, userId)
+                .eq(Task::getStatus, task.getStatus())
+                .set(Task::getStatus, targetStatus)
+                .set(Task::getUpdatedAt, task.getUpdatedAt()));
+        if (updated != 1) {
+            throw new BizException(ResultCode.TASK_STATE_INVALID, "任务状态已被并发修改，请刷新后重试");
+        }
+        task.setStatus(targetStatus);
         return TaskResponse.from(task);
     }
 

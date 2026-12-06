@@ -115,10 +115,18 @@ public class WorldFactServiceImpl implements WorldFactService {
             throw new BizException(ResultCode.WORLD_FACT_CONFLICT);
         }
         Instant now = Instant.now();
-        old.setStatus("superseded");
-        old.setValidUntil(now);
-        old.setUpdatedAt(now);
-        factMapper.updateById(old);
+        // P2-11：封口改为条件更新（仅命中 status='active' 行）——并发双更新只产生一条 superseded，
+        // 条件更新抢不到（0 行）说明另一请求已封口/已变更，抛状态冲突，杜绝并发双 active
+        int superseded = factMapper.update(null, new LambdaUpdateWrapper<WorldFact>()
+                .eq(WorldFact::getId, id)
+                .eq(WorldFact::getUserId, userId)
+                .eq(WorldFact::getStatus, "active")
+                .set(WorldFact::getStatus, "superseded")
+                .set(WorldFact::getValidUntil, now)
+                .set(WorldFact::getUpdatedAt, now));
+        if (superseded != 1) {
+            throw new BizException(ResultCode.WORLD_FACT_CONFLICT, "事实状态已变化，请刷新后重试");
+        }
 
         WorldFact next = new WorldFact();
         next.setUserId(userId);
