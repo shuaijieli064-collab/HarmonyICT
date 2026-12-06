@@ -19,6 +19,7 @@ import org.mockito.quality.Strictness;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
@@ -83,11 +84,12 @@ class DecisionSimulationServiceImplTest {
 
     private void stubEntityWithSubscriptionFacts(Long entityId) {
         when(entityMapper.selectById(entityId)).thenReturn(entity(entityId));
+        // 续费日取 10 天后（动态生成）：写死日期会随时间推移过期，导致 30 天窗口判定失效
         when(factMapper.selectList(any())).thenReturn(List.of(
                 fact("subscription_price", "30.00", "CNY"),
                 fact("subscription_cycle", "monthly", null),
                 fact("auto_renew", "true", null),
-                fact("subscription_renewal_at", "2026-12-05", null)));
+                fact("subscription_renewal_at", LocalDate.now().plusDays(10).toString(), null)));
     }
 
     @Test
