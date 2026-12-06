@@ -72,6 +72,16 @@ export const ENTITY_TYPE_MAP = {
   org: "组织",
 } as const;
 
+/** 事实生命周期状态 → 展示文案（facts/{id}/history 版本行；未知状态原样展示） */
+export const FACT_LIFECYCLE_LABEL: Record<string, string> = {
+  active: "当前版本",
+  superseded: "已被替代",
+  retracted: "已撤回",
+};
+
+/** 未读徽标即时刷新事件：通知页标记已读后派发，侧边栏监听后立即拉新（免等 60s 轮询） */
+export const UNREAD_REFRESH_EVENT = "nexus-unread-refresh";
+
 /** 允许上传的文件类型与大小上限（契约 docs/api-specification.md 4.1：≤20MB，pdf/docx/xlsx/txt/md/png/jpg） */
 export const UPLOAD_ACCEPT = ".pdf,.docx,.xlsx,.txt,.md,.png,.jpg,.jpeg";
 export const UPLOAD_MAX_SIZE = 20 * 1024 * 1024;

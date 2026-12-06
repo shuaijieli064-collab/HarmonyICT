@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Bell, LogOut, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { NAV_ITEMS } from "@/lib/constants";
+import { NAV_ITEMS, UNREAD_REFRESH_EVENT } from "@/lib/constants";
 import { navIconOf } from "@/lib/icons";
 import { useIsLoggedIn, useUsername } from "@/hooks/use-auth";
 import { logout } from "@/services/auth";
@@ -14,7 +14,7 @@ import ThemeToggle from "@/components/layout/theme-toggle";
 
 /** 桌面端左侧导航栏（≥1024px 常驻），底部含登录态入口（useSyncExternalStore 订阅）。
  * 侧边栏与画布同色不加玻璃（避免整屏模糊的性能开销），仅激活项用玻璃面。
- * 体量扩充：每项配语义图标 + 激活项左侧主色指示条；通知项常驻未读徽标（60s 轮询）。
+ * 体量扩充：每项配语义图标 + 激活项左侧主色指示条；通知项常驻未读徽标（60s 轮询 + 通知页已读即时刷新）。
  */
 export default function SideNav() {
   const pathname = usePathname();
@@ -24,27 +24,32 @@ export default function SideNav() {
   // 未登录时徽标直接派生为 0（不写 state，避免 effect 内同步 setState 的级联渲染告警）
   const displayUnread = loggedIn ? unread : 0;
 
-  /** 未读徽标轮询：60s 与后端通知同步频率对齐；未登录不发起请求 */
+  /** 拉取未读数：轮询与通知页已读事件共用 */
+  const pollUnread = useCallback(async () => {
+    try {
+      const { count } = await getUnreadCount();
+      setUnread(count);
+    } catch {
+      // 轮询失败不打断页面（静默保持上一次值）
+    }
+  }, []);
+
+  /** 未读徽标：60s 轮询（与后端通知同步频率对齐）+ 监听通知页已读事件即时刷新；未登录不发起请求 */
   useEffect(() => {
     if (!loggedIn) {
       return;
     }
-    let cancelled = false;
-    const poll = async () => {
-      try {
-        const { count } = await getUnreadCount();
-        if (!cancelled) setUnread(count);
-      } catch {
-        // 轮询失败不打断页面（静默保持上一次值）
-      }
-    };
-    void poll();
-    const timer = setInterval(poll, 60_000);
+    const refresh = () => void pollUnread();
+    // 初次拉取经宏任务调度：pollUnread 含 setState，避免 effect 体内直接调用（react-hooks/set-state-in-effect）
+    const initial = setTimeout(refresh, 0);
+    window.addEventListener(UNREAD_REFRESH_EVENT, refresh);
+    const timer = setInterval(pollUnread, 60_000);
     return () => {
-      cancelled = true;
+      clearTimeout(initial);
+      window.removeEventListener(UNREAD_REFRESH_EVENT, refresh);
       clearInterval(timer);
     };
-  }, [loggedIn, pathname]);
+  }, [loggedIn, pathname, pollUnread]);
 
   return (
     <aside className="hidden lg:flex w-60 shrink-0 flex-col border-r border-secondary/10 bg-transparent">

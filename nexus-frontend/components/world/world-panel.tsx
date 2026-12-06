@@ -6,16 +6,19 @@ import { History } from "lucide-react";
 import { createEntity, getFactHistory, listEntities, listFacts, parseEntityAttributes } from "@/services/world";
 import { ApiError } from "@/lib/http";
 import { useIsLoggedIn } from "@/hooks/use-auth";
-import { ENTITY_TYPE_MAP, FACT_STATUS_MAP } from "@/lib/constants";
+import { ENTITY_TYPE_MAP, FACT_LIFECYCLE_LABEL, FACT_STATUS_MAP } from "@/lib/constants";
 import type { Entity, EntityType, Fact } from "@/types";
 
 /** 世界模型面板（真实接口）：实体列表 + 创建表单 + 事实列表。
  * 创建实体重名返回契约 20104，界面区分提示「已存在同名实体」；
  * 事实列表用于联调时核对抽取轮询的落库结果（confidence/factStatus）。
  * highlightFactId：简报证据跳转携带，事实列表命中则滚动定位 + 高亮。
+ * 列表分页：初始各拉一页（实体 20 / 事实 10），底部「加载更多」按 total 增量追加。
  */
 
 const ENTITY_TYPE_OPTIONS: EntityType[] = ["person", "asset", "event", "document", "org"];
+const ENTITY_PAGE_SIZE = 20;
+const FACT_PAGE_SIZE = 10;
 
 function formatAttributes(entity: Entity): string {
   const attributes = parseEntityAttributes(entity.attributes);
@@ -27,26 +30,30 @@ function formatAttributes(entity: Entity): string {
 export default function WorldPanel({ highlightFactId = null }: { highlightFactId?: string | null }) {
   const authed = useIsLoggedIn();
   const [entities, setEntities] = useState<Entity[] | null>(null);
+  const [entityTotal, setEntityTotal] = useState(0);
   const [facts, setFacts] = useState<Fact[] | null>(null);
+  const [factTotal, setFactTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState<"entities" | "facts" | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [historyById, setHistoryById] = useState<Record<string, Fact[]>>({});
   const highlightRef = useRef<HTMLLIElement | null>(null);
 
-  /** 展开/收起事实历史版本（扩展 B 组：链式失效保留的 superseded 行按时间倒序） */
-  const toggleHistory = useCallback(async (factId: string) => {
-    setHistoryId((prev) => (prev === factId ? null : factId));
-    setHistoryById((prev) => {
-      if (prev[factId]) return prev;
-      void getFactHistory(factId)
-        .then((versions) => {
-          setHistoryById((current) => ({ ...current, [factId]: versions }));
-        })
-        .catch(() => {
-          setHistoryById((current) => ({ ...current, [factId]: [] }));
-        });
-      return prev;
-    });
-  }, []);
+  /** 展开/收起事实历史版本（扩展 B 组：链式失效保留的 superseded 行按时间倒序）。
+   * 请求在 updater 外发起（updater 必须为纯函数，StrictMode 下会被重复调用）；失败写空数组哨兵（不重发）。
+   */
+  const toggleHistory = useCallback(
+    async (factId: string) => {
+      setHistoryId((prev) => (prev === factId ? null : factId));
+      if (historyById[factId]) return;
+      try {
+        const versions = await getFactHistory(factId);
+        setHistoryById((prev) => ({ ...prev, [factId]: versions }));
+      } catch {
+        setHistoryById((prev) => ({ ...prev, [factId]: [] }));
+      }
+    },
+    [historyById]
+  );
   const [formOpen, setFormOpen] = useState(false);
   const [entityType, setEntityType] = useState<EntityType>("asset");
   const [name, setName] = useState("");
@@ -55,24 +62,32 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const fetchEntities = useCallback(async (): Promise<Entity[]> => {
-    const page = await listEntities({ page: 1, pageSize: 20 });
-    return page.records;
-  }, []);
+  const fetchEntities = useCallback(
+    async (page: number): Promise<{ records: Entity[]; total: number }> => {
+      const result = await listEntities({ page, pageSize: ENTITY_PAGE_SIZE });
+      return { records: result.records, total: result.total };
+    },
+    []
+  );
 
-  const fetchFacts = useCallback(async (): Promise<Fact[]> => {
-    const page = await listFacts({ page: 1, pageSize: 10 });
-    return page.records;
-  }, []);
+  const fetchFacts = useCallback(
+    async (page: number): Promise<{ records: Fact[]; total: number }> => {
+      const result = await listFacts({ page, pageSize: FACT_PAGE_SIZE });
+      return { records: result.records, total: result.total };
+    },
+    []
+  );
 
   useEffect(() => {
     if (!authed) return;
     let cancelled = false;
-    Promise.all([fetchEntities(), fetchFacts()])
-      .then(([entityRecords, factRecords]) => {
+    Promise.all([fetchEntities(1), fetchFacts(1)])
+      .then(([entityPage, factPage]) => {
         if (!cancelled) {
-          setEntities(entityRecords);
-          setFacts(factRecords);
+          setEntities(entityPage.records);
+          setEntityTotal(entityPage.total);
+          setFacts(factPage.records);
+          setFactTotal(factPage.total);
         }
       })
       .catch((err: unknown) => {
@@ -92,6 +107,38 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
       highlightRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }, [highlightFactId, facts]);
+
+  /** 加载更多（实体）：按已加载条数推导下一页，追加并同步 total */
+  const loadMoreEntities = () => {
+    if (entities === null || entities.length >= entityTotal || loadingMore !== null) return;
+    setLoadingMore("entities");
+    const nextPage = Math.floor(entities.length / ENTITY_PAGE_SIZE) + 1;
+    fetchEntities(nextPage)
+      .then(({ records, total }) => {
+        setEntities((prev) => [...(prev ?? []), ...records]);
+        setEntityTotal(total);
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : "加载更多实体失败");
+      })
+      .finally(() => setLoadingMore(null));
+  };
+
+  /** 加载更多（事实） */
+  const loadMoreFacts = () => {
+    if (facts === null || facts.length >= factTotal || loadingMore !== null) return;
+    setLoadingMore("facts");
+    const nextPage = Math.floor(facts.length / FACT_PAGE_SIZE) + 1;
+    fetchFacts(nextPage)
+      .then(({ records, total }) => {
+        setFacts((prev) => [...(prev ?? []), ...records]);
+        setFactTotal(total);
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : "加载更多事实失败");
+      })
+      .finally(() => setLoadingMore(null));
+  };
 
   if (!authed) {
     return (
@@ -130,7 +177,11 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
         setName("");
         setAttributesText("");
         setFormOpen(false);
-        return fetchEntities().then(setEntities);
+        // 刷新列表第一页（新实体按创建时间排前），并同步 total
+        return fetchEntities(1).then(({ records, total }) => {
+          setEntities(records);
+          setEntityTotal(total);
+        });
       })
       .catch((err: unknown) => {
         // 契约 20104：实体重名，区分提示
@@ -234,6 +285,16 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
             </table>
           </div>
         )}
+        {entities !== null && entities.length < entityTotal && (
+          <button
+            type="button"
+            onClick={loadMoreEntities}
+            disabled={loadingMore !== null}
+            className="w-full rounded-lg border border-secondary/15 bg-card py-2 text-sm text-primary transition-colors hover:bg-card-hover disabled:opacity-60"
+          >
+            {loadingMore === "entities" ? "正在加载…" : `加载更多实体（已显示 ${entities.length} / ${entityTotal}）`}
+          </button>
+        )}
       </section>
 
       <section aria-label="事实" className="space-y-3">
@@ -295,7 +356,7 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
                               <span className="font-mono text-muted">v{historyById[fact.id].length - index}</span>
                               <span className="text-content">{version.objectValue}</span>
                               <span className="text-secondary">
-                                {version.status === "active" ? "当前版本" : version.status}
+                                {FACT_LIFECYCLE_LABEL[version.status] ?? version.status}
                               </span>
                               <span className="ml-auto font-mono text-muted">
                                 {version.createdAt.replace("T", " ").slice(0, 16)}
@@ -309,7 +370,17 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
                 </li>
               );
             })}
-          </ul>
+           </ul>
+        )}
+        {facts !== null && facts.length < factTotal && (
+          <button
+            type="button"
+            onClick={loadMoreFacts}
+            disabled={loadingMore !== null}
+            className="w-full rounded-lg border border-secondary/15 bg-card py-2 text-sm text-primary transition-colors hover:bg-card-hover disabled:opacity-60"
+          >
+            {loadingMore === "facts" ? "正在加载…" : `加载更多事实（已显示 ${facts.length} / ${factTotal}）`}
+          </button>
         )}
       </section>
     </div>

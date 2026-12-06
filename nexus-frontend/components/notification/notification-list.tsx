@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BellOff } from "lucide-react";
-import { NOTIFICATION_CATEGORY_MAP } from "@/lib/constants";
+import { NOTIFICATION_CATEGORY_MAP, UNREAD_REFRESH_EVENT } from "@/lib/constants";
 import { notificationCategoryIconOf } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 import { MotionItem, MotionList } from "@/components/ui/motion";
@@ -72,12 +72,9 @@ export default function NotificationList() {
     };
   }, [onlyUnread]);
 
+  /** 单条已读：乐观更新 + 失败回滚（避免本地与后端不一致，刷新后不回弹）；成功后派发事件让侧边栏徽标即时刷新 */
   const handleRead = async (id: string) => {
-    try {
-      await markNotificationRead(id);
-    } catch {
-      // 单条已读失败不打断列表（后端幂等，可重试）
-    }
+    const snapshot = state;
     setState((prev) =>
       prev.phase === "ready"
         ? {
@@ -88,19 +85,28 @@ export default function NotificationList() {
           }
         : prev,
     );
+    try {
+      await markNotificationRead(id);
+      window.dispatchEvent(new Event(UNREAD_REFRESH_EVENT));
+    } catch {
+      setState(snapshot);
+    }
   };
 
+  /** 全部已读：同单条口径，失败回滚 */
   const handleReadAll = async () => {
-    try {
-      await markAllNotificationsRead();
-    } catch {
-      // 同上，幂等可重试
-    }
+    const snapshot = state;
     setState((prev) =>
       prev.phase === "ready"
         ? { ...prev, items: prev.items.map((item) => ({ ...item, read: true })), unreadTotal: 0 }
         : prev,
     );
+    try {
+      await markAllNotificationsRead();
+      window.dispatchEvent(new Event(UNREAD_REFRESH_EVENT));
+    } catch {
+      setState(snapshot);
+    }
   };
 
   if (state.phase !== "ready") {

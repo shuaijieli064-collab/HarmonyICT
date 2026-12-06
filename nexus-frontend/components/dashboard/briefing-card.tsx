@@ -71,8 +71,9 @@ export default function BriefingCard({ briefing }: { briefing: BriefingResponse 
       <p className="mb-3 text-sm leading-relaxed text-content">{briefing.summary}</p>
       {briefing.highlights.length > 0 && (
         <ul className="space-y-2">
-          {briefing.highlights.map((highlight) => (
-            <HighlightRow key={`${highlight.ruleCode}-${highlight.title}`} highlight={highlight} />
+          {briefing.highlights.map((highlight, index) => (
+            // 同规则命中多条同名风险时 ruleCode-title 组合会重复，追加序号保证 key 唯一
+            <HighlightRow key={`${highlight.ruleCode}-${highlight.title}-${index}`} highlight={highlight} />
           ))}
         </ul>
       )}
