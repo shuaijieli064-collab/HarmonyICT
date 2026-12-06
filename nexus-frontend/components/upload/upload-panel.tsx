@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { cn, formatSize } from "@/lib/utils";
+import { cn, formatSize, generateId } from "@/lib/utils";
 import { FACT_STATUS_MAP, UPLOAD_ACCEPT, UPLOAD_MAX_SIZE_MB } from "@/lib/constants";
 import { pollExtraction, uploadFile, validateUploadFile } from "@/services/upload";
 import type { Fact, UploadFileItem } from "@/types";
@@ -18,10 +18,29 @@ export default function UploadPanel() {
   const [files, setFiles] = useState<UploadFileItem[]>([]);
   const [results, setResults] = useState<Record<string, Fact[]>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  /** 全局拦截拖拽默认行为：防止文件拖到上传框之外时浏览器直接打开文件（页面跳走） */
+  useEffect(() => {
+    const prevent = (e: DragEvent) => e.preventDefault();
+    document.addEventListener("dragover", prevent);
+    document.addEventListener("drop", prevent);
+    return () => {
+      document.removeEventListener("dragover", prevent);
+      document.removeEventListener("drop", prevent);
+    };
+  }, []);
+
 
   const updateFile = useCallback((id: string, patch: Partial<UploadFileItem>) => {
     setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)));
+  }, []);
+
+  /** 通知来源列表刷新（sources-panel 监听）：上传落库与抽取结束时各触发一次 */
+  const notifySourcesChanged = useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("nexus:sources-changed"));
+    }
   }, []);
 
   const pollSource = useCallback(
@@ -44,25 +63,32 @@ export default function UploadPanel() {
             ...prev,
             [id]: err instanceof Error ? err.message : "抽取失败，请稍后重试",
           }));
+        } finally {
+          notifySourcesChanged();
         }
       })();
     },
-    [updateFile]
+    [notifySourcesChanged, updateFile]
   );
+
 
   const startUpload = useCallback(
     (fileList: FileList) => {
-      setError(null);
       for (const file of Array.from(fileList)) {
         // 客户端预校验：扩展名白名单 + 大小上限（避免上传完才被后端 30102/30103 拒绝）
+        // 拦截时也生成失败卡片，让用户明确看到「哪个文件、为何被拒」，而不是凭空消失
         const invalidReason = validateUploadFile(file);
         if (invalidReason) {
-          setError(invalidReason);
+          const rejectedId = generateId();
+          setFiles((prev) => [
+            ...prev,
+            { id: rejectedId, name: file.name, size: file.size, progress: 0, status: "failed" },
+          ]);
+          setErrors((prev) => ({ ...prev, [rejectedId]: invalidReason }));
           continue;
         }
-        // crypto.randomUUID 仅在安全上下文（HTTPS/localhost）可用，非安全上下文下兜底生成
-        const id =
-          crypto.randomUUID?.() ?? `upl-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        // 统一走 utils.generateId（randomUUID → getRandomValues → 时间戳三级兜底，覆盖非安全上下文）
+        const id = generateId();
         setFiles((prev) => [
           ...prev,
           { id, name: file.name, size: file.size, progress: 0, status: "uploading" },
@@ -74,6 +100,7 @@ export default function UploadPanel() {
               updateFile(id, { progress, status: phase === "uploading" ? "uploading" : "extracting" });
             });
             updateFile(id, { sourceId });
+            notifySourcesChanged();
             // 契约 4.2 第二步：轮询 sourceId 名下事实，出现即抽取完成
             pollSource(id, sourceId);
           } catch (err) {
@@ -86,7 +113,7 @@ export default function UploadPanel() {
         })();
       }
     },
-    [pollSource, updateFile]
+    [notifySourcesChanged, pollSource, updateFile]
   );
 
   /** 失败重试：复用已返回的 sourceId 继续轮询（后端仍在异步抽取的场景） */
@@ -107,7 +134,13 @@ export default function UploadPanel() {
   const onDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDragOver(false);
-    if (e.dataTransfer.files.length > 0) startUpload(e.dataTransfer.files);
+    if (e.dataTransfer.files.length > 0) {
+      setNotice(null);
+      startUpload(e.dataTransfer.files);
+    } else {
+      // 拖拽文件夹时 dataTransfer.files 为空（目录在 items 中），明确提示而非静默无响应
+      setNotice("未识别到文件：暂不支持拖拽文件夹，请拖入或选择单个文件");
+    }
   };
 
   /** 移除已完成/失败的上传条目：清 files/results/errors 三处关联数据（进行中不可移除，避免轮询句柄悬空） */
@@ -174,7 +207,8 @@ export default function UploadPanel() {
         />
       </div>
 
-      {error && <p className="text-sm text-danger">{error}</p>}
+
+      {notice && <p className="text-sm text-warning">{notice}</p>}
 
       {files.map((file) => (
         <div key={file.id} className="rounded-xl border border-secondary/10 bg-card p-4">
