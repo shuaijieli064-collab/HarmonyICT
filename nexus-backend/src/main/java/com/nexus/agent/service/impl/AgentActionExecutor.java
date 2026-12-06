@@ -68,9 +68,13 @@ public class AgentActionExecutor {
      * 执行指定 run 下已授权（authorized=true）且待执行的（result=pending）动作。
      * 每条动作执行前先原子抢占（pending → executing）：同一动作并发触发只会成功一次。
      *
+     * 为什么不加外层 @Transactional（P2-10）：外层事务下内层 service（REQUIRED 传播）抛异常时
+     * 即使被 catch，事务也已标记 rollback-only，单条动作失败会污染整批（提交时
+     * UnexpectedRollbackException 全部回滚）。每条动作靠内层 service 自带事务原子执行，
+     * 失败只影响自身（markResult 独立提交）。
+     *
      * @return 实际执行成功数
      */
-    @Transactional
     public int executeAuthorized(Long userId, Long runId) {
         List<AgentActionLog> pending = logMapper.selectList(new LambdaQueryWrapper<AgentActionLog>()
                 .eq(AgentActionLog::getUserId, userId)

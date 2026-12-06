@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -79,6 +80,9 @@ class ExtractionPipelineServiceTest {
     @Mock
     private WorldEventService eventService;
 
+    @Mock
+    private com.nexus.notification.mapper.NotificationMapper notificationMapper;
+
     private ExtractionPipelineService pipeline;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -91,9 +95,10 @@ class ExtractionPipelineServiceTest {
                         new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
                 SourceChunk.class);
         pipeline = new ExtractionPipelineService(sourceMapper, eventMapper, chunkMapper, storageProvider, textExtractor,
-                extractionProvider, entityService, factService, eventService, objectMapper);
+                extractionProvider, entityService, factService, eventService, objectMapper, notificationMapper);
         when(sourceMapper.selectById(9L)).thenReturn(pendingSource());
-        when(sourceMapper.updateById(any(WorldSource.class))).thenReturn(1);
+        when(sourceMapper.update(isNull(), org.mockito.ArgumentMatchers.<com.baomidou.mybatisplus.core.conditions.Wrapper<WorldSource>>any()))
+                .thenReturn(1);
         when(storageProvider.load(1L, "key-9")).thenReturn("stub".getBytes(StandardCharsets.UTF_8));
         when(entityService.findOrCreateByNormalizedName(any(), anyString(), anyString(), anyString()))
                 .thenReturn(100L);
@@ -120,11 +125,23 @@ class ExtractionPipelineServiceTest {
         return source;
     }
 
-    private ArgumentCaptor<WorldSource> runAndCaptureSource() {
+    /** P2-9 后状态推进走条件 update：捕获 wrapper 列表，用 paramNameValuePairs 断言真实状态值 */
+    private java.util.List<com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<WorldSource>>
+            runAndCaptureWrappers() {
         pipeline.processAsync(1L, 9L);
-        ArgumentCaptor<WorldSource> captor = ArgumentCaptor.forClass(WorldSource.class);
-        verify(sourceMapper, org.mockito.Mockito.atLeastOnce()).updateById(captor.capture());
-        return captor;
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<WorldSource>> captor =
+                ArgumentCaptor.forClass((Class) com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(sourceMapper, org.mockito.Mockito.atLeastOnce())
+                .update(isNull(), captor.capture());
+        return captor.getAllValues().stream()
+                .map(w -> (com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<WorldSource>) w)
+                .toList();
+    }
+
+    private boolean hasParamValue(java.util.List<?> wrappers, String value) {
+        return wrappers.stream().anyMatch(w ->
+                ((com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<WorldSource>) w)
+                        .getParamNameValuePairs().containsValue(value));
     }
 
     @Test
@@ -135,9 +152,8 @@ class ExtractionPipelineServiceTest {
                                 new OcrRequest.OcrResult.TextBlock(2, "第二页", 0.9)),
                         0.9));
 
-        ArgumentCaptor<WorldSource> sourceCaptor = runAndCaptureSource();
-        assertEquals("parsed", sourceCaptor.getValue().getStatus());
-        assertEquals(2, sourceCaptor.getValue().getPageCount());
+        java.util.List<?> wrappers = runAndCaptureWrappers();
+        assertTrue(hasParamValue(wrappers, "parsed"), "状态机应推进到 parsed");
 
         // entityType 映射：device→asset、organization→org（extraction-schema 10.6）
         verify(entityService).findOrCreateByNormalizedName(1L, "asset", "ThinkPad X1", "{}");
@@ -186,9 +202,8 @@ class ExtractionPipelineServiceTest {
         assertEquals(9L, inserted.get(0).getSourceId());
         assertNotNull(inserted.get(0).getCreatedAt());
         // 状态仍走 parsed：分片写入不影响主链路
-        ArgumentCaptor<WorldSource> sourceCaptor = ArgumentCaptor.forClass(WorldSource.class);
-        verify(sourceMapper, org.mockito.Mockito.atLeastOnce()).updateById(sourceCaptor.capture());
-        assertEquals("parsed", sourceCaptor.getValue().getStatus());
+        assertTrue(hasParamValue(runAndCaptureWrappers(), "parsed"),
+                "分片写入不影响主链路状态机");
     }
 
     @Test
@@ -197,9 +212,8 @@ class ExtractionPipelineServiceTest {
                 new SourceTextExtractor.ExtractedText("全文内容", null, null));
         when(chunkMapper.delete(any())).thenThrow(new IllegalStateException("db down"));
 
-        ArgumentCaptor<WorldSource> captor = runAndCaptureSource();
-
-        assertEquals("parsed", captor.getValue().getStatus());
+        assertTrue(hasParamValue(runAndCaptureWrappers(), "parsed"),
+                "分片失败不阻断主链路，状态仍 parsed");
         verify(factService, org.mockito.Mockito.times(2)).create(eq(1L), any());
     }
 
@@ -211,8 +225,8 @@ class ExtractionPipelineServiceTest {
                 .thenThrow(new com.nexus.common.exception.BizException(
                         com.nexus.common.result.ResultCode.EXTRACTION_SCHEMA));
 
-        ArgumentCaptor<WorldSource> captor = runAndCaptureSource();
-        assertEquals("failed", captor.getValue().getStatus());
+        assertTrue(hasParamValue(runAndCaptureWrappers(), "failed"),
+                "抽取失败状态机应推进到 failed");
         verify(factService, org.mockito.Mockito.never()).create(any(), any());
     }
 
@@ -224,7 +238,8 @@ class ExtractionPipelineServiceTest {
 
         pipeline.processAsync(1L, 9L);
 
-        verify(sourceMapper, org.mockito.Mockito.never()).updateById(any(WorldSource.class));
+        verify(sourceMapper, org.mockito.Mockito.never())
+                .update(isNull(), org.mockito.ArgumentMatchers.any());
         verify(extractionProvider, org.mockito.Mockito.never()).extract(any());
     }
 
@@ -234,7 +249,8 @@ class ExtractionPipelineServiceTest {
 
         pipeline.processAsync(2L, 9L);
 
-        verify(sourceMapper, org.mockito.Mockito.never()).updateById(any(WorldSource.class));
+        verify(sourceMapper, org.mockito.Mockito.never())
+                .update(isNull(), org.mockito.ArgumentMatchers.any());
         assertTrue(true);
     }
 

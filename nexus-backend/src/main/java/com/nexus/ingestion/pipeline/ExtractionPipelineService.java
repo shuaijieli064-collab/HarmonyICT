@@ -1,10 +1,16 @@
 package com.nexus.ingestion.pipeline;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexus.ai.ExtractionProvider;
 import com.nexus.ai.dto.ExtractionRequest;
+import com.nexus.ai.dto.OcrRequest;
+import com.nexus.common.exception.BizException;
+import com.nexus.common.result.ResultCode;
 import com.nexus.ingestion.storage.StorageProvider;
+import com.nexus.notification.entity.Notification;
+import com.nexus.notification.mapper.NotificationMapper;
 import com.nexus.world.dto.EventCreateRequest;
 import com.nexus.world.dto.FactCreateRequest;
 import com.nexus.world.entity.SourceChunk;
@@ -71,13 +77,14 @@ public class ExtractionPipelineService {
     private final WorldFactService factService;
     private final WorldEventService eventService;
     private final ObjectMapper objectMapper;
+    private final NotificationMapper notificationMapper;
 
     public ExtractionPipelineService(WorldSourceMapper sourceMapper, WorldEventMapper eventMapper,
                                      SourceChunkMapper chunkMapper,
                                      StorageProvider storageProvider, SourceTextExtractor textExtractor,
                                      ExtractionProvider extractionProvider, WorldEntityService entityService,
                                      WorldFactService factService, WorldEventService eventService,
-                                     ObjectMapper objectMapper) {
+                                     ObjectMapper objectMapper, NotificationMapper notificationMapper) {
         this.sourceMapper = sourceMapper;
         this.eventMapper = eventMapper;
         this.chunkMapper = chunkMapper;
@@ -88,6 +95,7 @@ public class ExtractionPipelineService {
         this.factService = factService;
         this.eventService = eventService;
         this.objectMapper = objectMapper;
+        this.notificationMapper = notificationMapper;
     }
 
     /**
@@ -104,14 +112,19 @@ public class ExtractionPipelineService {
             log.info("抽取编排跳过：来源状态 {} 非 pending sourceId={}", source.getStatus(), sourceId);
             return;
         }
+        // P2-9：状态推进改条件更新（pending 闸门）——并发触发同一来源时抢不到即跳过，不重复抽取
+        if (!markStatus(source, "parsing", "pending")) {
+            log.info("抽取编排跳过：状态已被并发推进 sourceId={} userId={}", sourceId, userId);
+            return;
+        }
         try {
-            markStatus(source, "parsing");
             runPipeline(userId, source);
-            markStatus(source, "parsed");
+            markStatus(source, "parsed", "parsing");
             log.info("抽取编排完成 sourceId={} userId={}", sourceId, userId);
         } catch (Exception e) {
             log.error("抽取编排失败 sourceId={} userId={}", sourceId, userId, e);
-            markStatus(source, "failed");
+            markStatus(source, "failed", "parsing");
+            recordExtractionFailure(source, e);
         }
     }
 
@@ -121,6 +134,10 @@ public class ExtractionPipelineService {
         SourceTextExtractor.ExtractedText text = textExtractor.extract(extension, content);
         if (text.maxPage() > 0) {
             source.setPageCount(text.maxPage());
+            // P2-9：markStatus 改为只更新状态字段后，page_count 单独落库（条件按 id，无并发风险）
+            sourceMapper.update(null, new LambdaUpdateWrapper<WorldSource>()
+                    .eq(WorldSource::getId, source.getId())
+                    .set(WorldSource::getPageCount, text.maxPage()));
         }
         writeChunks(userId, source.getId(), text);
 
@@ -354,10 +371,60 @@ public class ExtractionPipelineService {
         return second;
     }
 
-    private void markStatus(WorldSource source, String status) {
-        source.setStatus(status);
-        source.setUpdatedAt(Instant.now());
-        sourceMapper.updateById(source);
+    /**
+     * P2-9：状态机条件推进——只更新状态与时间字段，且必须命中 expectedStatus 才生效。
+     * 原实现 updateById 全字段覆盖且不校验当前状态，并发触发会重复抽取；返回 false 即被并发抢占。
+     */
+    private boolean markStatus(WorldSource source, String targetStatus, String expectedStatus) {
+        int updated = sourceMapper.update(null, new LambdaUpdateWrapper<WorldSource>()
+                .eq(WorldSource::getId, source.getId())
+                .eq(WorldSource::getUserId, source.getUserId())
+                .eq(WorldSource::getStatus, expectedStatus)
+                .set(WorldSource::getStatus, targetStatus)
+                .set(WorldSource::getUpdatedAt, Instant.now()));
+        if (updated == 1) {
+            source.setStatus(targetStatus);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * P2-13：抽取失败可观测——失败原因落库 fail_reason（前端可见）并写 system 通知。
+     * 通知幂等：同一来源只通知一次（(refType=source, refId=sourceId) 查重），重抽失败不重复打扰。
+     */
+    private void recordExtractionFailure(WorldSource source, Exception e) {
+        try {
+            String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            if (reason.length() > 480) {
+                reason = reason.substring(0, 480) + "...";
+            }
+            sourceMapper.update(null, new LambdaUpdateWrapper<WorldSource>()
+                    .eq(WorldSource::getId, source.getId())
+                    .set(WorldSource::getFailReason, reason));
+
+            Long exists = notificationMapper.selectCount(new LambdaQueryWrapper<Notification>()
+                    .eq(Notification::getUserId, source.getUserId())
+                    .eq(Notification::getRefType, "source")
+                    .eq(Notification::getRefId, source.getId()));
+            if (exists != null && exists > 0) {
+                return;
+            }
+            Instant now = Instant.now();
+            Notification notification = new Notification();
+            notification.setUserId(source.getUserId());
+            notification.setCategory("system");
+            notification.setTitle("文档抽取失败");
+            notification.setContent("「" + source.getFileName() + "」解析未成功：" + reason
+                    + "。可删除后重新上传，或上传其他格式（PDF/DOCX/TXT）。");
+            notification.setRefType("source");
+            notification.setRefId(source.getId());
+            notification.setCreatedAt(now);
+            notificationMapper.insert(notification);
+        } catch (Exception ex) {
+            // 失败可观测属于旁路：不影响主状态机的 failed 落库
+            log.warn("抽取失败原因/通知写入降级 sourceId={}: {}", source.getId(), ex.getMessage());
+        }
     }
 
     private String extensionOf(String fileName) {

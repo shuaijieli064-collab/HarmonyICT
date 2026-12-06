@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS world_sources (
     page_count  INT,                                     -- 文档页数（OCR/解析回填）
     uploaded_at TIMESTAMP,                               -- 原始上传时间
     status      VARCHAR(16)  NOT NULL DEFAULT 'pending',
+    fail_reason VARCHAR(512),                            -- P2-13：抽取失败原因（前端可见，成功/进行中为 NULL）
     created_at  TIMESTAMP    NOT NULL,
     updated_at  TIMESTAMP    NOT NULL,
     CONSTRAINT chk_source_type CHECK (source_type IN ('upload','ocr','manual')),
@@ -122,6 +123,12 @@ CREATE TABLE IF NOT EXISTS world_risks (
 );
 CREATE INDEX IF NOT EXISTS idx_wr_user_status_level ON world_risks (user_id, status, level);
 
+-- P2-8：风险幂等键索引（加速 createIfAbsent 查重）。注意：H2 不支持部分唯一索引（WHERE 谓词），
+-- 唯一性兜底在 PG 侧由 init-postgres.sql/V5 的部分唯一索引 + 业务层 DuplicateKeyException
+-- 静默吞掉实现（RiskRuleEngine / RiskAnalysisPipelineService）；H2 仅用于测试与本地演示
+CREATE INDEX IF NOT EXISTS idx_wr_user_rule_entity ON world_risks (user_id, rule_code, entity_id);
+CREATE INDEX IF NOT EXISTS idx_wr_user_rule_title ON world_risks (user_id, rule_code, title);
+
 -- P1-6 拍板（联调 2026-11-22）：风险-证据事实关联表，一条风险可对应多条证据事实；
 -- 不用数组列：违反范式、无法反查"某事实影响了哪些风险"、无法加外键
 CREATE TABLE IF NOT EXISTS world_risk_facts (
@@ -146,7 +153,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     updated_at  TIMESTAMP     NOT NULL,
     CONSTRAINT chk_task_status CHECK (status IN ('todo','in_progress','done','cancelled')),
     CONSTRAINT chk_task_priority CHECK (priority IN (0,1,2)),
-    CONSTRAINT chk_task_source CHECK (source_type IN ('manual','risk','agent','extracted'))
+    CONSTRAINT chk_task_source CHECK (source_type IN ('manual','risk','agent'))
 );
 CREATE INDEX IF NOT EXISTS idx_tk_user_status ON tasks (user_id, status);
 CREATE INDEX IF NOT EXISTS idx_tk_user_due ON tasks (user_id, due_date);

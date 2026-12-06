@@ -10,6 +10,7 @@ import com.nexus.world.entity.WorldFact;
 import com.nexus.world.mapper.WorldFactMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -136,7 +137,15 @@ public class RiskRuleEngine {
         risk.setStatus("open");
         risk.setCreatedAt(now);
         risk.setUpdatedAt(now);
-        riskMapper.insert(risk);
+        try {
+            riskMapper.insert(risk);
+        } catch (DuplicateKeyException e) {
+            // P2-8：check-then-act 并发窗口由部分唯一索引 (user_id, rule_code, entity_id) 兜底，
+            // 另一线程已插入同键风险时本线程静默放弃（幂等语义），不让整轮扫描失败
+            log.info("风险幂等竞态：同键风险已被并发写入，跳过 ruleCode={} entityId={}",
+                    ruleCode, fact.getSubjectId());
+            return 0;
+        }
         // P1-6 拍板（联调 2026-11-22）：风险-证据事实关联落库，支撑"某事实影响了哪些风险"反查；
         // 事实链式失效后关联保留，保证风险结论可追溯
         riskFactMapper.insert(new WorldRiskFact(risk.getId(), fact.getId()));
