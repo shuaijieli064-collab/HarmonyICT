@@ -17,14 +17,15 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 演示数据注入端点（仅 local profile / H2 内存库存在，prod 不编译进运行面）。
- * 为什么存在：H2 内存库重启即清空，趋势图若只有当天 1 个点演示效果差；
+ * 演示数据注入端点（local + prod 均可用）。
+ * 为什么存在：内存库重启即清空；云端 RDS 虽持久，但初赛库当天重建时趋势图只有 1 个点演示效果差；
  * 通过此端点在演示前为当前用户合成确定性的历史快照曲线（风险逐步收敛），
- * 让 /risks/trend 有 14 天可看的走势。幂等：已有快照的日期跳过，不覆盖真实数据。
+ * 让 /risks/trend 有 14 天可看的走势。幂等：已有快照的日期跳过，不覆盖真实数据；
+ * 仅按当前登录用户注入，不触碰其他账号。之后每日定时快照继续累积真实数据。
  */
 @RestController
 @RequestMapping("/api/v1/risks/snapshots")
-@Profile("local")
+@Profile({"local", "prod"})
 public class DemoSnapshotController {
 
     private final RiskSnapshotMapper snapshotMapper;
