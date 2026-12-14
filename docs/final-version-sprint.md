@@ -181,3 +181,48 @@ resp: {
 | 规则资产化 | 改阈值不改代码；每条规则有四件套；测试全绿 |
 | Agent 闭环 | 授权幂等、可撤销、审计可见；越权拒绝 |
 | 演示就绪 | 3–5 分钟完整视频一镜到底；架构图与 PPT 对齐；新账号可复现全流程 |
+
+---
+
+## 6. 12-14 增补契约（md 导入链路审查修复：抽取人工确认 / 事件管理 / 告警透出）
+
+> 依据 `docs/md导入链路审查汇报.md` 问题 #1/#2/#4/#5。先改本节再动代码（协作规约）。
+
+### 6.1 抽取人工确认（问题 #1）
+
+来源状态机扩展为：`pending → parsing → pending_review → parsed / failed`（`pending_review` 表示抽取完成、等待用户确认入库；抽取结果为空且无告警时直接 `parsed`）。
+
+```
+GET /api/v1/sources/{id}/extraction-preview    （仅 status=pending_review 可调）
+resp: {
+  "sourceId": "9", "fileName": "发票.pdf", "status": "pending_review",
+  "factsCount": 2, "eventsCount": 1,
+  "facts":   [{ "subjectType": "device", "subjectName": "ThinkPad X1",
+                "predicate": "price", "objectValue": "8999.00", "confidence": 0.97 }],
+  "events":  [{ "eventType": "asset", "title": "购买笔记本", "occurredAt": "2026-11-15T00:00:00Z", "confidence": 0.92 }],
+  "warnings": ["E-LOW-CONF: 事件置信度过低已丢弃 event_2"]
+}
+
+POST /api/v1/sources/{id}/confirm-extraction
+body: { "action": "confirm" | "discard" }
+resp: { "status": "parsed", "factsCreated": 2, "eventsCreated": 1, "warnings": [...] }
+```
+
+- 语义：`confirm` → 按预览结果落库实体/事实/事件并置 `parsed`；`discard` → 丢弃抽取结果（原文分片保留，Ask 仍可引用原文）并置 `parsed`。
+- 预览与确认共用同一次抽取结果（服务端内存缓存，按 sourceId 键控、容量上限淘汰；缓存失效时自动重抽）。
+- 进入 `pending_review` 时写一条 system 通知（幂等：同一来源只通知一次），避免用户离开上传页后无人确认。
+
+### 6.2 事件编辑/删除（问题 #2）
+
+```
+PUT    /api/v1/events/{id}    body: { "eventType"?, "title"?, "description"?, "occurredAt"?, "entityId"? }
+DELETE /api/v1/events/{id}
+```
+
+- 全部字段可选，仅更新非空字段；`user_id` 严格隔离，跨账号按 90002 拒绝。
+- `eventType` 校验沿用 6 值枚举；`entityId` 传入时校验实体归属。
+
+### 6.3 抽取告警透出（问题 #5）+ 取消造名兜底（问题 #4）
+
+- `ExtractionResult` 增加 `warnings` 字段：Parser 层（含 LLM JSON 根节点 `warnings` 数组合并）→ Provider → 编排服务 → 6.1 预览/确认响应透出前端。
+- mock 抽取器识别不到主体名称时不再造"未命名设备/订阅/目标"：跳过该实体与关联事实，输出 `W-NAME-MISSING: 无法识别主体名称` 告警（前端可见）。

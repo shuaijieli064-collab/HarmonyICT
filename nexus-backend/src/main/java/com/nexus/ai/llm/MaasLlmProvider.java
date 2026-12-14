@@ -74,6 +74,9 @@ public class MaasLlmProvider implements LlmProvider {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("model", maas.getModel());
         payload.put("temperature", temperature);
+        // 推理模型（如 glm-5.3）不设 max_tokens 时会持续生成超长 reasoning 直至读超时；
+        // 显式封顶输出，保证抽取/问答在超时窗口内稳定返回。
+        payload.put("max_tokens", maas.getMaxTokens());
         boolean textMode = TEXT_TEMPLATES.contains(request.templateId());
         payload.put("messages", List.of(
                 Map.of("role", "system", "content", textMode ? TEXT_SYSTEM_PROMPT : SYSTEM_PROMPT),
@@ -134,6 +137,14 @@ public class MaasLlmProvider implements LlmProvider {
         }
         JsonNode message = choices.get(0).path("message");
         String content = message.path("content").asText(null);
+        // 推理模型（如 glm-5.3）可能把全部 token 花在 reasoning_content 上，content 为空；
+        // 此时回退读取 reasoning_content，避免结构化抽取因空 content 直接失败。
+        if (content == null || content.isBlank()) {
+            String reasoning = message.path("reasoning_content").asText(null);
+            // 推理文本通常是「英文思考 + ```json ...```」混杂；直接整段返回会让 JSON 解析失败。
+            // 优先取最后一个 json 代码块，退而求其次取最外层 {...} 对象边界。
+            content = extractJsonFromReasoning(reasoning);
+        }
         if (content == null || content.isBlank()) {
             throw new IllegalStateException("模型响应缺少 message.content");
         }
@@ -143,6 +154,31 @@ public class MaasLlmProvider implements LlmProvider {
         raw.put("id", root.path("id").asText(""));
         raw.put("usage", objectMapper.convertValue(root.path("usage"), Map.class));
         return new LlmRequest.LlmResponse(content, model, raw);
+    }
+
+    /**
+     * 从推理模型的 reasoning 文本中抽出 JSON 主体：优先最后一个 json 代码块，
+     * 否则取第一个 '{' 到最后一个 '}' 的子串。抽不到时原样返回交给下游判定。
+     */
+    private String extractJsonFromReasoning(String reasoning) {
+        if (isBlank(reasoning)) {
+            return reasoning;
+        }
+        String fence = "```json";
+        int start = reasoning.lastIndexOf(fence);
+        if (start >= 0) {
+            start += fence.length();
+            int end = reasoning.indexOf("```", start);
+            if (end > start) {
+                return reasoning.substring(start, end).trim();
+            }
+        }
+        int firstBrace = reasoning.indexOf('{');
+        int lastBrace = reasoning.lastIndexOf('}');
+        if (firstBrace >= 0 && lastBrace > firstBrace) {
+            return reasoning.substring(firstBrace, lastBrace + 1).trim();
+        }
+        return reasoning;
     }
 
     private boolean isBlank(String value) {

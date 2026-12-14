@@ -3,23 +3,46 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { History } from "lucide-react";
-import { createEntity, getFactHistory, listEntities, listFacts, parseEntityAttributes } from "@/services/world";
+import { createEntity, deleteEvent, getFactHistory, listEntities, listEvents, listFacts, parseEntityAttributes, updateEvent } from "@/services/world";
 import { ApiError } from "@/lib/http";
 import { useIsLoggedIn } from "@/hooks/use-auth";
 import { ENTITY_TYPE_MAP, FACT_LIFECYCLE_LABEL, FACT_STATUS_MAP } from "@/lib/constants";
+import { formatDateTime } from "@/lib/format-time";
 import { SkeletonRows } from "@/components/ui/states";
-import type { Entity, EntityType, Fact } from "@/types";
+import type { Entity, EntityType, EventItem, Fact } from "@/types";
 
-/** 世界模型面板（真实接口）：实体列表 + 创建表单 + 事实列表。
+/** 世界模型面板（真实接口）：实体列表 + 创建表单 + 事件管理（编辑/删除）+ 事实列表。
  * 创建实体重名返回契约 20104，界面区分提示「已存在同名实体」；
  * 事实列表用于联调时核对抽取轮询的落库结果（confidence/factStatus）。
+ * 事件编辑/删除为 12-14 增补契约 6.2（md 导入链路审查问题 #2）。
  * highlightFactId：简报证据跳转携带，事实列表命中则滚动定位 + 高亮。
- * 列表分页：初始各拉一页（实体 20 / 事实 10），底部「加载更多」按 total 增量追加。
+ * 列表分页：初始各拉一页（实体 20 / 事件 10 / 事实 10），底部「加载更多」按 total 增量追加。
  */
 
 const ENTITY_TYPE_OPTIONS: EntityType[] = ["person", "asset", "event", "document", "org"];
+const EVENT_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "asset", label: "资产" },
+  { value: "education", label: "教育" },
+  { value: "career", label: "职业" },
+  { value: "health", label: "健康" },
+  { value: "contract", label: "合同" },
+  { value: "other", label: "其他" },
+];
 const ENTITY_PAGE_SIZE = 20;
+const EVENT_PAGE_SIZE = 10;
 const FACT_PAGE_SIZE = 10;
+
+function eventTypeLabel(value: string): string {
+  return EVENT_TYPE_OPTIONS.find((option) => option.value === value)?.label ?? value;
+}
+
+/** ISO → datetime-local 输入值（本地时区，分钟精度） */
+function toDatetimeLocal(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 function formatAttributes(entity: Entity): string {
   const attributes = parseEntityAttributes(entity.attributes);
@@ -49,7 +72,7 @@ function FactHistoryBlock({ history }: { history: Fact[] | "failed" | undefined 
             {FACT_LIFECYCLE_LABEL[version.status] ?? version.status}
           </span>
           <span className="ml-auto font-mono text-muted">
-            {version.createdAt.replace("T", " ").slice(0, 16)}
+            {formatDateTime(version.createdAt)}
           </span>
         </li>
       ))}
@@ -61,9 +84,20 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
   const authed = useIsLoggedIn();
   const [entities, setEntities] = useState<Entity[] | null>(null);
   const [entityTotal, setEntityTotal] = useState(0);
+  const [events, setEvents] = useState<EventItem[] | null>(null);
+  const [eventTotal, setEventTotal] = useState(0);
   const [facts, setFacts] = useState<Fact[] | null>(null);
   const [factTotal, setFactTotal] = useState(0);
-  const [loadingMore, setLoadingMore] = useState<"entities" | "facts" | null>(null);
+  const [loadingMore, setLoadingMore] = useState<"entities" | "events" | "facts" | null>(null);
+  /** 事件编辑状态：null=无编辑；否则为正在编辑的事件 ID 与表单值 */
+  const [editingEvent, setEditingEvent] = useState<{
+    id: string;
+    title: string;
+    description: string;
+    eventType: string;
+    occurredAtLocal: string;
+  } | null>(null);
+  const [eventBusy, setEventBusy] = useState(false);
   const [historyId, setHistoryId] = useState<string | null>(null);
   /** factId → 历史版本列表；"failed" 哨兵区分加载失败与「正在加载」（失败不伪装成空数据） */
   const [historyById, setHistoryById] = useState<Record<string, Fact[] | "failed">>({});
@@ -109,14 +143,24 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
     []
   );
 
+  const fetchEvents = useCallback(
+    async (page: number): Promise<{ records: EventItem[]; total: number }> => {
+      const result = await listEvents({ page, pageSize: EVENT_PAGE_SIZE });
+      return { records: result.records, total: result.total };
+    },
+    []
+  );
+
   useEffect(() => {
     if (!authed) return;
     let cancelled = false;
-    Promise.all([fetchEntities(1), fetchFacts(1)])
-      .then(([entityPage, factPage]) => {
+    Promise.all([fetchEntities(1), fetchEvents(1), fetchFacts(1)])
+      .then(([entityPage, eventPage, factPage]) => {
         if (!cancelled) {
           setEntities(entityPage.records);
           setEntityTotal(entityPage.total);
+          setEvents(eventPage.records);
+          setEventTotal(eventPage.total);
           setFacts(factPage.records);
           setFactTotal(factPage.total);
         }
@@ -129,7 +173,7 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
     return () => {
       cancelled = true;
     };
-  }, [authed, fetchEntities, fetchFacts]);
+  }, [authed, fetchEntities, fetchEvents, fetchFacts]);
 
   /** 简报证据跳转定位：事实加载完成且命中 highlightFactId 时滚动到该事实 */
   useEffect(() => {
@@ -169,6 +213,84 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
         setError(err instanceof Error ? err.message : "加载更多事实失败");
       })
       .finally(() => setLoadingMore(null));
+  };
+
+  /** 加载更多（事件） */
+  const loadMoreEvents = () => {
+    if (events === null || events.length >= eventTotal || loadingMore !== null) return;
+    setLoadingMore("events");
+    const nextPage = Math.floor(events.length / EVENT_PAGE_SIZE) + 1;
+    fetchEvents(nextPage)
+      .then(({ records, total }) => {
+        setEvents((prev) => [...(prev ?? []), ...records]);
+        setEventTotal(total);
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : "加载更多事件失败");
+      })
+      .finally(() => setLoadingMore(null));
+  };
+
+  /** 进入事件编辑态（契约 6.2）：预填当前值，occurredAt 转 datetime-local 本地值 */
+  const startEditEvent = (event: EventItem) => {
+    setError(null);
+    setNotice(null);
+    setEditingEvent({
+      id: event.id,
+      title: event.title,
+      description: event.description ?? "",
+      eventType: String(event.eventType),
+      occurredAtLocal: toDatetimeLocal(event.occurredAt),
+    });
+  };
+
+  /** 保存事件编辑：仅提交有变化的字段（契约 6.2 全字段可选） */
+  const onSaveEvent = () => {
+    if (!editingEvent) return;
+    const current = events?.find((item) => item.id === editingEvent.id);
+    if (!current) return;
+    const patch: Parameters<typeof updateEvent>[1] = {};
+    if (editingEvent.title.trim() && editingEvent.title !== current.title) patch.title = editingEvent.title.trim();
+    if (editingEvent.description !== (current.description ?? "")) patch.description = editingEvent.description;
+    if (editingEvent.eventType && editingEvent.eventType !== String(current.eventType)) patch.eventType = editingEvent.eventType;
+    if (editingEvent.occurredAtLocal) {
+      const nextIso = new Date(editingEvent.occurredAtLocal).toISOString();
+      if (nextIso !== current.occurredAt) patch.occurredAt = nextIso;
+    }
+    if (Object.keys(patch).length === 0) {
+      setEditingEvent(null);
+      return;
+    }
+    setEventBusy(true);
+    setError(null);
+    updateEvent(editingEvent.id, patch)
+      .then((updated) => {
+        setEvents((prev) => (prev ?? []).map((item) => (item.id === updated.id ? updated : item)));
+        setNotice(`事件已更新：${updated.title}`);
+        setEditingEvent(null);
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : "事件更新失败");
+      })
+      .finally(() => setEventBusy(false));
+  };
+
+  /** 删除事件（契约 6.2）：二次确认防误删，成功后从列表移除 */
+  const onDeleteEvent = (event: EventItem) => {
+    if (!window.confirm(`确认删除事件「${event.title}」？删除后不可恢复。`)) return;
+    setEventBusy(true);
+    setError(null);
+    setNotice(null);
+    deleteEvent(event.id)
+      .then(() => {
+        setEvents((prev) => (prev ?? []).filter((item) => item.id !== event.id));
+        setEventTotal((prev) => Math.max(0, prev - 1));
+        setNotice(`事件已删除：${event.title}`);
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : "事件删除失败");
+      })
+      .finally(() => setEventBusy(false));
   };
 
   if (!authed) {
@@ -324,6 +446,126 @@ export default function WorldPanel({ highlightFactId = null }: { highlightFactId
             className="w-full rounded-lg border border-secondary/15 bg-card py-2 text-sm text-primary transition-colors hover:bg-card-hover disabled:opacity-60"
           >
             {loadingMore === "entities" ? "正在加载…" : `加载更多实体（已显示 ${entities.length} / ${entityTotal}）`}
+          </button>
+        )}
+      </section>
+
+      <section aria-label="事件" className="space-y-3">
+        <h2 className="text-base font-semibold text-content">事件</h2>
+        {events === null && !error ? (
+          <SkeletonRows rows={3} className="h-16 rounded-xl" />
+        ) : events === null ? null : events.length === 0 ? (
+          <p className="rounded-xl border border-secondary/10 bg-card p-4 text-sm text-muted">
+            暂无事件：上传资料抽取确认入库后，这里会展示可编辑/删除的事件
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {events.map((event) => {
+              const editing = editingEvent?.id === event.id;
+              return (
+                <li key={event.id} className="card-flat rounded-xl p-3">
+                  {editing ? (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          value={editingEvent.title}
+                          onChange={(e) => setEditingEvent({ ...editingEvent, title: e.target.value })}
+                          placeholder="事件标题"
+                          className="min-w-0 flex-1 rounded-lg border border-secondary/20 bg-base px-3 py-1.5 text-sm text-content outline-none focus:border-primary"
+                        />
+                        <select
+                          value={editingEvent.eventType}
+                          onChange={(e) => setEditingEvent({ ...editingEvent, eventType: e.target.value })}
+                          className="rounded-lg border border-secondary/20 bg-base px-2 py-1.5 text-sm text-content"
+                        >
+                          {EVENT_TYPE_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <textarea
+                        value={editingEvent.description}
+                        onChange={(e) => setEditingEvent({ ...editingEvent, description: e.target.value })}
+                        placeholder="描述（可选）"
+                        rows={2}
+                        className="w-full rounded-lg border border-secondary/20 bg-base px-3 py-1.5 text-sm text-content outline-none focus:border-primary"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="datetime-local"
+                          value={editingEvent.occurredAtLocal}
+                          onChange={(e) => setEditingEvent({ ...editingEvent, occurredAtLocal: e.target.value })}
+                          className="rounded-lg border border-secondary/20 bg-base px-2 py-1.5 text-sm text-content"
+                        />
+                        <div className="ml-auto flex gap-2">
+                          <button
+                            type="button"
+                            onClick={onSaveEvent}
+                            disabled={eventBusy || !editingEvent.title.trim()}
+                            className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"
+                          >
+                            保存
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingEvent(null)}
+                            disabled={eventBusy}
+                            className="rounded-lg border border-secondary/30 px-3 py-1.5 text-xs text-secondary disabled:opacity-60"
+                          >
+                            取消
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm text-content">
+                          <span className="mr-2 rounded-full bg-secondary/20 px-2 py-0.5 text-xs text-secondary">
+                            {eventTypeLabel(String(event.eventType))}
+                          </span>
+                          {event.title}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted">
+                          {formatDateTime(event.occurredAt)}
+                          {event.description ? ` · ${event.description}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => startEditEvent(event)}
+                          disabled={eventBusy || editingEvent !== null}
+                          className="text-primary transition-colors hover:underline disabled:opacity-50"
+                        >
+                          编辑
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteEvent(event)}
+                          disabled={eventBusy || editingEvent !== null}
+                          className="text-danger transition-colors hover:underline disabled:opacity-50"
+                        >
+                          删除
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {events !== null && events.length < eventTotal && (
+          <button
+            type="button"
+            onClick={loadMoreEvents}
+            disabled={loadingMore !== null}
+            className="w-full rounded-lg border border-secondary/15 bg-card py-2 text-sm text-primary transition-colors hover:bg-card-hover disabled:opacity-60"
+          >
+            {loadingMore === "events" ? "正在加载…" : `加载更多事件（已显示 ${events.length} / ${eventTotal}）`}
           </button>
         )}
       </section>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { getAssetSummary, listAssets } from "@/services/assets";
+import { formatDate } from "@/lib/format-time";
 import { useIsLoggedIn } from "@/hooks/use-auth";
 import { ErrorNotice, SkeletonRows } from "@/components/ui/states";
 import type { Asset, AssetSummary } from "@/types";
@@ -18,7 +19,7 @@ function formatFactValue(objectValue: string, unit: string | null): string {
 }
 
 function formatTime(value: string | null): string {
-  return value ? value.replace("T", " ").slice(0, 10) : "-";
+  return formatDate(value) || "-";
 }
 
 const TYPE_LABELS: Record<string, string> = {

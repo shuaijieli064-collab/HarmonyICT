@@ -8,6 +8,7 @@ import AuditTimeline from "@/components/agent/audit-timeline";
 import { useIsLoggedIn } from "@/hooks/use-auth";
 import { ErrorNotice, SkeletonRows } from "@/components/ui/states";
 import { FACT_STATUS_MAP } from "@/lib/constants";
+import { formatDateTime } from "@/lib/format-time";
 import type { AgentActionLog, AgentRun, Fact, RunDetail } from "@/types";
 
 /** Agent 中心面板（已切真实接口）：发起执行 → 编排 → L1 确认 / L2 授权。
@@ -41,7 +42,7 @@ function formatPayload(payload: string): string {
 }
 
 function formatTime(value: string | null): string {
-  return value ? value.replace("T", " ").slice(0, 16) : "-";
+  return formatDateTime(value) || "-";
 }
 
 /** payload 中若携带新写入的事实数组则展示（create_task 场景为任务字段对象） */

@@ -8,6 +8,8 @@ import com.nexus.ai.dto.ExtractionRequest;
 import com.nexus.ai.dto.OcrRequest;
 import com.nexus.common.exception.BizException;
 import com.nexus.common.result.ResultCode;
+import com.nexus.ingestion.dto.ExtractionConfirmResponse;
+import com.nexus.ingestion.dto.ExtractionPreviewResponse;
 import com.nexus.ingestion.storage.StorageProvider;
 import com.nexus.notification.entity.Notification;
 import com.nexus.notification.mapper.NotificationMapper;
@@ -40,15 +42,20 @@ import java.util.Map;
 /**
  * 抽取入库编排服务（阶段四端到端联调核心链路）。
  * 上传成功后异步执行：文本提取（直读/OCR）→ AI 抽取（B 的 ExtractionProvider）→
- * 实体 find-or-create（归一化幂等）→ 事实与事件落库 → 状态机回写。
+ * 结果暂存待确认（pending_review）→ 用户确认后实体 find-or-create（归一化幂等）→
+ * 事实与事件落库 → 状态机回写。
  *
- * 状态机（契约 4.2，供 C 轮询）：pending → parsing → parsed / failed。
+ * 状态机（契约 4.2 + 12-14 增补契约 6.1，供 C 轮询）：
+ * pending → parsing → pending_review（有抽取内容/告警，等待确认入库）
+ *                    → parsed（确认 confirm / 丢弃 discard / 抽取为空且无告警）
+ *                    / failed。
  * 原文分片（最终版冲刺 A-2）：文本提取后先删后插写 source_chunks，供 Ask NEXUS 检索引用原文；
  * 分片失败只记日志，不影响事实抽取主链路。
  * 幂等：已 parsing/parsed 的来源跳过重复触发；事实重抽由 P1-5 唯一键 + 服务层链式失效兜底；
  * 事件按 (user_id, source_id, event_type, occurred_at, title) 应用层查重
  * （2026-11-23 与 B 契约 f60bb4d 第 6 节对齐，不加 DDL）。
- * 红线：user_id 由服务端注入，禁止取自抽取结果；抽取失败不抛出到调用方（异步吞异常记日志）。
+ * 红线：user_id 由服务端注入，禁止取自抽取结果；抽取失败不抛出到调用方（异步吞异常记日志）；
+ * 预览/确认按 user_id 严格隔离。
  */
 @Component
 public class ExtractionPipelineService {
@@ -78,13 +85,15 @@ public class ExtractionPipelineService {
     private final WorldEventService eventService;
     private final ObjectMapper objectMapper;
     private final NotificationMapper notificationMapper;
+    private final PendingExtractionStore pendingStore;
 
     public ExtractionPipelineService(WorldSourceMapper sourceMapper, WorldEventMapper eventMapper,
                                      SourceChunkMapper chunkMapper,
                                      StorageProvider storageProvider, SourceTextExtractor textExtractor,
                                      ExtractionProvider extractionProvider, WorldEntityService entityService,
                                      WorldFactService factService, WorldEventService eventService,
-                                     ObjectMapper objectMapper, NotificationMapper notificationMapper) {
+                                     ObjectMapper objectMapper, NotificationMapper notificationMapper,
+                                     PendingExtractionStore pendingStore) {
         this.sourceMapper = sourceMapper;
         this.eventMapper = eventMapper;
         this.chunkMapper = chunkMapper;
@@ -96,10 +105,12 @@ public class ExtractionPipelineService {
         this.eventService = eventService;
         this.objectMapper = objectMapper;
         this.notificationMapper = notificationMapper;
+        this.pendingStore = pendingStore;
     }
 
     /**
-     * 异步执行抽取入库链路。由上传服务在落库后调用（跨 Bean 调用走 @Async 代理）。
+     * 异步执行抽取链路。由上传服务在落库后调用（跨 Bean 调用走 @Async 代理）。
+     * 抽取完成后不直接落库：有内容或告警 → 暂存待确认并置 pending_review；全空 → 直接 parsed。
      */
     @Async
     public void processAsync(Long userId, Long sourceId) {
@@ -118,9 +129,19 @@ public class ExtractionPipelineService {
             return;
         }
         try {
-            runPipeline(userId, source);
-            markStatus(source, "parsed", "parsing");
-            log.info("抽取编排完成 sourceId={} userId={}", sourceId, userId);
+            ExtractionRequest.ExtractionResult result = runExtraction(userId, source);
+            List<String> warnings = result.warnings() == null ? List.of() : result.warnings();
+            boolean hasContent = !result.facts().isEmpty() || !result.events().isEmpty();
+            if (hasContent || !warnings.isEmpty()) {
+                pendingStore.put(source.getId(), new PendingExtractionStore.PendingEntry(userId, result, warnings));
+                markStatus(source, "pending_review", "parsing");
+                notifyPendingReview(source, result.facts().size(), result.events().size());
+                log.info("抽取编排完成，等待确认入库 sourceId={} userId={} facts={} events={} warnings={}",
+                        sourceId, userId, result.facts().size(), result.events().size(), warnings.size());
+            } else {
+                markStatus(source, "parsed", "parsing");
+                log.info("抽取编排完成（无内容） sourceId={} userId={}", sourceId, userId);
+            }
         } catch (Exception e) {
             log.error("抽取编排失败 sourceId={} userId={}", sourceId, userId, e);
             markStatus(source, "failed", "parsing");
@@ -128,7 +149,8 @@ public class ExtractionPipelineService {
         }
     }
 
-    private void runPipeline(Long userId, WorldSource source) {
+    /** 抽取（不含落库）：文本提取 → 分片 → AI 抽取。供异步编排与预览/确认缓存失效重抽共用。 */
+    private ExtractionRequest.ExtractionResult runExtraction(Long userId, WorldSource source) {
         String extension = extensionOf(source.getFileName());
         byte[] content = storageProvider.load(userId, source.getObsKey());
         SourceTextExtractor.ExtractedText text = textExtractor.extract(extension, content);
@@ -141,27 +163,101 @@ public class ExtractionPipelineService {
         }
         writeChunks(userId, source.getId(), text);
 
-        ExtractionRequest.ExtractionResult result = extractionProvider.extract(
+        return extractionProvider.extract(
                 new ExtractionRequest(source.getId().toString(), text.fullText(), SCHEMA_HINTS));
+    }
 
-        List<ExtractionRequest.ExtractedFact> facts = result == null || result.facts() == null
-                ? List.of() : result.facts();
-        Map<String, Long> entityIds = new HashMap<>();
-        for (ExtractionRequest.ExtractedFact fact : facts) {
-            Long subjectId = persistFact(userId, source.getId(), fact);
-            Map<String, Object> extra = fact.extra() == null ? Map.of() : fact.extra();
-            String tempEntityId = strOf(extra, "entity_id", "entityId");
-            if (subjectId != null && tempEntityId != null) {
-                entityIds.putIfAbsent(tempEntityId, subjectId);
+    /**
+     * 抽取预览（契约 6.1 GET /sources/{id}/extraction-preview）。
+     * 仅 pending_review 来源可调；优先取暂存结果，缓存失效（重启/淘汰）时自动重抽兜底。
+     */
+    public ExtractionPreviewResponse preview(Long userId, Long sourceId) {
+        WorldSource source = requireReviewSource(userId, sourceId);
+        PendingExtractionStore.PendingEntry entry = pendingStore.get(userId, sourceId);
+        if (entry == null) {
+            log.info("待确认缓存失效，重抽兜底 sourceId={} userId={}", sourceId, userId);
+            entry = reExtract(userId, source);
+        }
+        ExtractionRequest.ExtractionResult result = entry.result();
+        List<ExtractionPreviewResponse.PreviewFact> facts = result.facts().stream()
+                .map(fact -> new ExtractionPreviewResponse.PreviewFact(
+                        firstNonBlank(strOf(fact.extra() == null ? Map.of() : fact.extra(),
+                                "entity_type", "entityType"), fact.subjectType()),
+                        fact.subjectName(), fact.predicate(), fact.objectValue(), fact.confidence()))
+                .toList();
+        List<ExtractionPreviewResponse.PreviewEvent> events = result.events().stream()
+                .map(event -> {
+                    Instant occurredAt = firstInstant(event.startAt(), event.dueAt(), event.endAt());
+                    return new ExtractionPreviewResponse.PreviewEvent(event.eventType(), event.title(),
+                            occurredAt == null ? null : occurredAt.toString(), event.confidence());
+                })
+                .toList();
+        return new ExtractionPreviewResponse(source.getId(), source.getFileName(), source.getStatus(),
+                facts.size(), events.size(), facts, events, entry.warnings());
+    }
+
+    /**
+     * 抽取确认/丢弃（契约 6.1 POST /sources/{id}/confirm-extraction）。
+     * confirm：按暂存结果落库实体/事实/事件后置 parsed；discard：不落库直接置 parsed（分片保留）。
+     */
+    public ExtractionConfirmResponse confirm(Long userId, Long sourceId, String action) {
+        WorldSource source = requireReviewSource(userId, sourceId);
+        PendingExtractionStore.PendingEntry entry = pendingStore.get(userId, sourceId);
+        if (entry == null) {
+            log.info("待确认缓存失效，重抽兜底 sourceId={} userId={}", sourceId, userId);
+            entry = reExtract(userId, source);
+        }
+        int factsCreated = 0;
+        int eventsCreated = 0;
+        if ("confirm".equals(action)) {
+            factsCreated = persistFacts(userId, source.getId(), entry.result());
+            eventsCreated = persistEvents(userId, source.getId(), entry.result());
+        }
+        markStatus(source, "parsed", "pending_review");
+        pendingStore.remove(userId, sourceId);
+        log.info("抽取确认完成 sourceId={} userId={} action={} facts={} events={}",
+                sourceId, userId, action, factsCreated, eventsCreated);
+        return new ExtractionConfirmResponse(sourceId, "parsed", factsCreated, eventsCreated, entry.warnings());
+    }
+
+    /** 事实落库（确认入库阶段），返回实际落库条数。 */
+    private int persistFacts(Long userId, Long sourceId, ExtractionRequest.ExtractionResult result) {
+        int created = 0;
+        for (ExtractionRequest.ExtractedFact fact : result.facts()) {
+            if (persistFact(userId, sourceId, fact) != null) {
+                created++;
             }
         }
+        return created;
+    }
 
-        // 事件依赖事实阶段建立的实体映射，故必须在事实全部落库后执行。
-        List<ExtractionRequest.ExtractedEvent> events = result == null || result.events() == null
-                ? List.of() : result.events();
-        for (ExtractionRequest.ExtractedEvent event : events) {
-            persistEvent(userId, source.getId(), event, entityIds);
+    /** 事件落库（确认入库阶段），返回实际落库条数。 */
+    private int persistEvents(Long userId, Long sourceId, ExtractionRequest.ExtractionResult result) {
+        int created = 0;
+        for (ExtractionRequest.ExtractedEvent event : result.events()) {
+            if (persistEvent(userId, sourceId, event, buildEntityIdMap(userId, sourceId, result))) {
+                created++;
+            }
         }
+        return created;
+    }
+
+    /** 由事实重建临时实体 ID → 落库主键映射（事件关联用；确认阶段事实已落库，直接重算） */
+    private Map<String, Long> buildEntityIdMap(Long userId, Long sourceId,
+                                               ExtractionRequest.ExtractionResult result) {
+        Map<String, Long> entityIds = new HashMap<>();
+        for (ExtractionRequest.ExtractedFact fact : result.facts()) {
+            Map<String, Object> extra = fact.extra() == null ? Map.of() : fact.extra();
+            String tempEntityId = strOf(extra, "entity_id", "entityId");
+            if (tempEntityId != null) {
+                String schemaEntityType = firstNonBlank(
+                        strOf(extra, "entity_type", "entityType"), fact.subjectType());
+                Long existing = entityService.findOrCreateByNormalizedName(userId,
+                        mapEntityType(schemaEntityType), fact.subjectName(), "{}");
+                entityIds.putIfAbsent(tempEntityId, existing);
+            }
+        }
+        return entityIds;
     }
 
     /**
@@ -219,33 +315,34 @@ public class ExtractionPipelineService {
 
     /**
      * 事件落库。按拍板口径：应用层查重、无 DDL；无时间字段跳过；单条失败隔离。
+     * 返回是否实际落库（确认入库阶段用于计数）。
      */
-    private void persistEvent(Long userId, Long sourceId, ExtractionRequest.ExtractedEvent event,
-                              Map<String, Long> entityIds) {
+    private boolean persistEvent(Long userId, Long sourceId, ExtractionRequest.ExtractedEvent event,
+                                 Map<String, Long> entityIds) {
         try {
             Long eventSourceId = parseSourceId(event.sourceId(), sourceId);
             if (eventSourceId == null) {
                 log.warn("事件跳过：source_id 非法 eventId={} sourceId={}", event.eventId(), event.sourceId());
-                return;
+                return false;
             }
             if (!eventSourceId.equals(sourceId)) {
                 WorldSource eventSource = sourceMapper.selectById(eventSourceId);
                 if (eventSource == null || !userId.equals(eventSource.getUserId())) {
                     log.warn("事件跳过：来源不属于当前用户 eventId={} sourceId={}", event.eventId(), eventSourceId);
-                    return;
+                    return false;
                 }
             }
 
             Instant occurredAt = firstInstant(event.startAt(), event.dueAt(), event.endAt());
             if (occurredAt == null) {
                 log.warn("事件跳过：缺少可归一时间 eventId={}", event.eventId());
-                return;
+                return false;
             }
             Long entityId = resolveEntityId(event.relatedEntityRefs(), entityIds);
             String description = evidenceSnippet(event.evidence());
             if (description == null) {
                 log.warn("事件跳过：缺少原文证据 eventId={}", event.eventId());
-                return;
+                return false;
             }
 
             Long duplicated = eventMapper.selectCount(new LambdaQueryWrapper<WorldEvent>()
@@ -256,14 +353,68 @@ public class ExtractionPipelineService {
                     .eq(WorldEvent::getOccurredAt, occurredAt));
             if (duplicated != null && duplicated > 0) {
                 log.info("事件跳过：同源同类型同标题同时间已存在 eventId={} title={}", event.eventId(), event.title());
-                return;
+                return false;
             }
 
             eventService.create(userId, new EventCreateRequest(
                     entityId, event.eventType(), event.title(), description, occurredAt, sourceId));
+            return true;
         } catch (Exception e) {
             // 单条事件失败不得影响同批事实与后续事件，也不改变来源状态。
             log.warn("单条事件入库失败已跳过 eventId={} reason={}", event.eventId(), e.getMessage());
+            return false;
+        }
+    }
+
+    /** 预览/确认前置校验：来源存在、归属当前用户、状态为 pending_review（契约 6.1）。 */
+    private WorldSource requireReviewSource(Long userId, Long sourceId) {
+        WorldSource source = sourceMapper.selectById(sourceId);
+        if (source == null || !source.getUserId().equals(userId)) {
+            throw new BizException(ResultCode.RESOURCE_NOT_FOUND);
+        }
+        if (!"pending_review".equals(source.getStatus())) {
+            throw new BizException(ResultCode.EXTRACTION_NOT_IN_REVIEW,
+                    "来源不在待确认状态（当前：" + source.getStatus() + "）");
+        }
+        return source;
+    }
+
+    /** 待确认缓存失效时的重抽兜底：重跑抽取（分片幂等重写）并重新暂存。 */
+    private PendingExtractionStore.PendingEntry reExtract(Long userId, WorldSource source) {
+        ExtractionRequest.ExtractionResult result = runExtraction(userId, source);
+        List<String> warnings = result.warnings() == null ? List.of() : result.warnings();
+        PendingExtractionStore.PendingEntry entry =
+                new PendingExtractionStore.PendingEntry(userId, result, warnings);
+        pendingStore.put(source.getId(), entry);
+        return entry;
+    }
+
+    /**
+     * 进入待确认时写 system 通知（契约 6.1）：用户离开上传页后仍能从通知入口回到确认流程。
+     * 通知幂等：同一来源只通知一次（(refType=source, refId=sourceId) 查重）。
+     */
+    private void notifyPendingReview(WorldSource source, int factsCount, int eventsCount) {
+        try {
+            Long exists = notificationMapper.selectCount(new LambdaQueryWrapper<Notification>()
+                    .eq(Notification::getUserId, source.getUserId())
+                    .eq(Notification::getRefType, "source")
+                    .eq(Notification::getRefId, source.getId()));
+            if (exists != null && exists > 0) {
+                return;
+            }
+            Notification notification = new Notification();
+            notification.setUserId(source.getUserId());
+            notification.setCategory("system");
+            notification.setTitle("资料抽取完成，待确认入库");
+            notification.setContent("「" + source.getFileName() + "」抽取到 " + factsCount + " 条事实、"
+                    + eventsCount + " 条事件，请到资料上传页确认入库后生效。");
+            notification.setRefType("source");
+            notification.setRefId(source.getId());
+            notification.setCreatedAt(Instant.now());
+            notificationMapper.insert(notification);
+        } catch (Exception ex) {
+            // 通知为旁路能力：失败不影响主状态机
+            log.warn("待确认通知写入降级 sourceId={}: {}", source.getId(), ex.getMessage());
         }
     }
 
@@ -416,7 +567,7 @@ public class ExtractionPipelineService {
             notification.setCategory("system");
             notification.setTitle("文档抽取失败");
             notification.setContent("「" + source.getFileName() + "」解析未成功：" + reason
-                    + "。可删除后重新上传，或上传其他格式（PDF/DOCX/TXT）。");
+                    + "。请上传修正后的文件，或换其他格式（PDF/DOCX/TXT）重试。");
             notification.setRefType("source");
             notification.setRefId(source.getId());
             notification.setCreatedAt(now);

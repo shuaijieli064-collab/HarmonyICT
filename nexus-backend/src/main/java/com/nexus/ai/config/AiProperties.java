@@ -95,6 +95,8 @@ public class AiProperties {
         private String model = "";
         private double temperature = 0.1;
         private int timeoutSeconds = 60;
+        /** 单次调用最大输出 token；推理模型不封顶会持续生成 reasoning 直至读超时 */
+        private int maxTokens = 2000;
         /** 是否要求模型返回 JSON（OpenAI 兼容接口的 response_format） */
         private boolean jsonResponseFormat = true;
 
@@ -144,6 +146,14 @@ public class AiProperties {
 
         public void setTimeoutSeconds(int timeoutSeconds) {
             this.timeoutSeconds = timeoutSeconds;
+        }
+
+        public int getMaxTokens() {
+            return maxTokens;
+        }
+
+        public void setMaxTokens(int maxTokens) {
+            this.maxTokens = maxTokens;
         }
 
         public boolean isJsonResponseFormat() {

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { listRunLogs } from "@/services/agent";
+import { formatDateTime } from "@/lib/format-time";
 import { useIsLoggedIn } from "@/hooks/use-auth";
 import { ErrorNotice, SkeletonRows } from "@/components/ui/states";
 import type { AgentActionLog, AgentAuditTrail, AgentLogLevel, AgentLogResult } from "@/types";
@@ -37,7 +38,7 @@ const RESULT_COLOR: Record<AgentLogResult, string> = {
 };
 
 function formatTime(value: string | null): string {
-  return value ? value.replace("T", " ").slice(0, 19) : "-";
+  return formatDateTime(value, true) || "-";
 }
 
 /** 审计摘要行：仅渲染后端真实返回的字段，值为空则不渲染该行 */

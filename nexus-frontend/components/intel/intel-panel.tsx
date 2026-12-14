@@ -5,6 +5,7 @@ import Link from "next/link";
 import { getIntelFeed, getIntelSummary } from "@/services/intel";
 import { useIsLoggedIn } from "@/hooks/use-auth";
 import { RISK_LEVEL_MAP } from "@/lib/constants";
+import { formatDateTime } from "@/lib/format-time";
 import { ErrorNotice, SkeletonRows } from "@/components/ui/states";
 import type { IntelFeedItem, IntelSummary } from "@/types";
 
@@ -28,7 +29,7 @@ const FEED_TYPE_META: Record<string, { label: string; text: string; bg: string }
 };
 
 function formatTime(value: string | null): string {
-  return value ? value.replace("T", " ").slice(0, 16) : "-";
+  return formatDateTime(value) || "-";
 }
 
 export default function IntelPanel() {

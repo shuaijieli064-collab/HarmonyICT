@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Sparkles } from "lucide-react";
+import { formatDateTime } from "@/lib/format-time";
 import type { BriefingHighlight, BriefingResponse } from "@/services/briefing";
 
 /** 简报高亮等级 → 徽标配色（与 RISK_LEVEL_MAP 口径一致） */
@@ -65,7 +66,7 @@ export default function BriefingCard({ briefing }: { briefing: BriefingResponse 
           {briefing.type === "weekly" ? "本周简报" : "今日简报"}
         </h2>
         <span className="text-xs text-muted">
-          {briefing.generatedAt.replace("T", " ").slice(0, 16)} 生成
+          {formatDateTime(briefing.generatedAt)} 生成
         </span>
       </div>
       <p className="mb-3 text-sm leading-relaxed text-content">{briefing.summary}</p>

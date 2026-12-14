@@ -42,6 +42,7 @@ public enum ResultCode {
     EXTRACTION_NO_SOURCE(90011, "抽取请求缺少有效的来源 sourceId"),
     EXTRACTION_SCHEMA(90012, "抽取结果不符合约定 Schema"),
     EXTRACTION_PREDICATE(90013, "抽取谓词不在登记清单内"),
+    EXTRACTION_NOT_IN_REVIEW(90014, "抽取结果不在待确认状态"),
 
     // 通用 9xxxx
     PARAM_INVALID(90001, "请求参数不合法"),

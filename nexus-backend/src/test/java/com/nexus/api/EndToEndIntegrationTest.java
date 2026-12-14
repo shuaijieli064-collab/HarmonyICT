@@ -134,9 +134,21 @@ class EndToEndIntegrationTest {
         sourceId = data.path("sourceId").asLong();
         assertTrue(sourceId > 0);
 
-        // 上传接口内部已触发 @Async 抽取；轮询等待状态机跑到终态，证明真实异步链路可用
+        // 上传接口内部已触发 @Async 抽取；轮询等待状态机到 pending_review（契约 6.1：不再自动落库）
         String status = pollSourceStatus(userIdA, sourceId, 5000);
-        assertEquals("parsed", status, "抽取后状态应为 parsed，实际 " + status);
+        assertEquals("pending_review", status, "抽取后状态应为 pending_review，实际 " + status);
+
+        // 确认入库：预览应返回待入库事实/事件，confirm 后状态推进 parsed
+        JsonNode preview = getJson("/api/v1/sources/" + sourceId + "/extraction-preview", tokenA);
+        assertEquals(0, preview.path("code").asInt(), "预览应成功：" + preview);
+        assertTrue(preview.path("data").path("factsCount").asInt() >= 4,
+                "预览应包含至少 4 条事实：" + preview);
+        JsonNode confirmed = postJsonAuth("/api/v1/sources/" + sourceId + "/confirm-extraction", tokenA,
+                "{\"action\":\"confirm\"}");
+        assertEquals(0, confirmed.path("code").asInt(), "确认入库应成功：" + confirmed);
+        assertTrue(confirmed.path("data").path("factsCreated").asInt() >= 4, "确认后应落库事实");
+        WorldSource source = sourceMapper.selectById(sourceId);
+        assertEquals("parsed", source.getStatus(), "确认后状态应为 parsed");
     }
 
     @Test
@@ -366,7 +378,7 @@ class EndToEndIntegrationTest {
             WorldSource source = sourceMapper.selectById(id);
             if (source != null && source.getUserId().equals(userId)) {
                 last = source.getStatus();
-                if ("parsed".equals(last) || "failed".equals(last)) {
+                if ("pending_review".equals(last) || "parsed".equals(last) || "failed".equals(last)) {
                     return last;
                 }
             }

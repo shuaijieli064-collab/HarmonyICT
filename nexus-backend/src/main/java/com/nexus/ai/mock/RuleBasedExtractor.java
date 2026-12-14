@@ -66,84 +66,99 @@ public class RuleBasedExtractor {
         String firstDate = findDate(sourceText);
         String entityType = "invoice".equals(documentType) ? "device"
                 : "subscription".equals(documentType) ? "subscription" : "goal";
+        // 12-14 增补契约 6.3（审查问题 #4）：识别不到名称不再造"未命名设备/订阅/目标"，
+        // 返回 null 并跳过主体实体与关联事实/事件，输出 W-NAME-MISSING 告警供前端确认
         String entityName = detectEntityName(sourceText, documentType);
+        boolean mainEntityResolved = entityName != null;
+        if (!mainEntityResolved) {
+            warnings.add(warning("W-NAME-MISSING", "无法识别主体名称，请人工确认原文后补录", "ent_1"));
+        }
 
-        Map<String, Object> entity = new LinkedHashMap<>();
-        entity.put("entity_id", "ent_1");
-        entity.put("entity_type", entityType);
-        entity.put("name", entityName);
-        entity.put("confidence", 0.90);
-        entity.put("evidence", evidence(snippetOf(sourceText, 0, 60)));
-        entities.add(entity);
+        Map<String, Object> entity = null;
+        if (mainEntityResolved) {
+            entity = new LinkedHashMap<>();
+            entity.put("entity_id", "ent_1");
+            entity.put("entity_type", entityType);
+            entity.put("name", entityName);
+            entity.put("confidence", 0.90);
+            entity.put("evidence", evidence(snippetOf(sourceText, 0, 60)));
+            entities.add(entity);
+        }
 
         if ("invoice".equals(documentType)) {
-            addFact(facts, "fact_1", "ent_1", "purchased_at", firstDate,
-                    "date", null, firstDate, 0.92, "confirmed", snippetOf(sourceText, 0, 80));
-            Matcher amount = AMOUNT.matcher(sourceText);
-            if (amount.find()) {
-                String value = amount.group(1).replace(",", "");
-                addFact(facts, "fact_2", "ent_1", "price", value,
-                        "number", "CNY", value, 0.95, "confirmed", amount.group());
+            if (mainEntityResolved) {
+                addFact(facts, "fact_1", "ent_1", "purchased_at", firstDate,
+                        "date", null, firstDate, 0.92, "confirmed", snippetOf(sourceText, 0, 80));
+                Matcher amount = AMOUNT.matcher(sourceText);
+                if (amount.find()) {
+                    String value = amount.group(1).replace(",", "");
+                    addFact(facts, "fact_2", "ent_1", "price", value,
+                            "number", "CNY", value, 0.95, "confirmed", amount.group());
+                }
+                Matcher merchant = MERCHANT.matcher(sourceText);
+                if (merchant.find()) {
+                    addFact(facts, "fact_3", "ent_1", "merchant_name", merchant.group(1).trim(),
+                            "string", null, null, 0.90, "confirmed", merchant.group());
+                }
+                Matcher warranty = WARRANTY.matcher(sourceText);
+                if (warranty.find()) {
+                    int period = parseChineseNumber(warranty.group(1));
+                    int months = "年".equals(warranty.group(2)) ? period * 12 : period;
+                    Map<String, Object> fact = fact("fact_4", "ent_1", "warranty_period", String.valueOf(months),
+                            "duration", "month", "P" + months + "M", 0.78, "inferred", warranty.group());
+                    fact.put("valid_from", firstDate);
+                    fact.put("valid_until", plusMonths(firstDate, months));
+                    facts.add(fact);
+                    warnings.add(warning("W-DATE-INFERRED", "保修截止日由购买日与保修期推算", "fact_4"));
+                }
+                addEvent(events, "event_1", "purchase", "购买" + entityName, firstDate + "T00:00:00+08:00",
+                        null, "ent_1", 0.92, snippetOf(sourceText, 0, 80));
             }
-            Matcher merchant = MERCHANT.matcher(sourceText);
-            if (merchant.find()) {
-                addFact(facts, "fact_3", "ent_1", "merchant_name", merchant.group(1).trim(),
-                        "string", null, null, 0.90, "confirmed", merchant.group());
-            }
-            Matcher warranty = WARRANTY.matcher(sourceText);
-            if (warranty.find()) {
-                int period = parseChineseNumber(warranty.group(1));
-                int months = "年".equals(warranty.group(2)) ? period * 12 : period;
-                Map<String, Object> fact = fact("fact_4", "ent_1", "warranty_period", String.valueOf(months),
-                        "duration", "month", "P" + months + "M", 0.78, "inferred", warranty.group());
-                fact.put("valid_from", firstDate);
-                fact.put("valid_until", plusMonths(firstDate, months));
-                facts.add(fact);
-                warnings.add(warning("W-DATE-INFERRED", "保修截止日由购买日与保修期推算", "fact_4"));
-            }
-            addEvent(events, "event_1", "purchase", "购买" + entityName, firstDate + "T00:00:00+08:00",
-                    null, "ent_1", 0.92, snippetOf(sourceText, 0, 80));
         } else if ("subscription".equals(documentType)) {
-            Matcher sub = SUBSCRIPTION.matcher(sourceText);
-            if (sub.find()) {
-                entity.put("name", sub.group(1).trim());
-            }
-            Matcher renewal = RENEWAL.matcher(sourceText);
-            if (renewal.find()) {
-                String due = renewal.group(1);
-                addFact(facts, "fact_1", "ent_1", "subscription_renewal_at", due,
-                        "date", null, due, 0.92, "confirmed", renewal.group());
-                addEvent(events, "event_1", "subscription_renewal", "会员自动续费",
-                        null, due + "T00:00:00+08:00", "ent_1", 0.90, renewal.group());
-            }
-            addFact(facts, "fact_2", "ent_1", "subscription_cycle",
-                    sourceText.contains("按月") ? "monthly" : "yearly",
-                    "string", null, null, 0.90, "confirmed", "订阅周期");
-            addFact(facts, "fact_3", "ent_1", "auto_renew",
-                    sourceText.contains("自动续费") ? "true" : "false",
-                    "boolean", null, null, 0.90, "confirmed", "自动续费");
-            Matcher price = PRICE.matcher(sourceText);
-            if (price.find()) {
-                String value = price.group(1).replace(",", "");
-                addFact(facts, "fact_4", "ent_1", "subscription_price", value,
-                        "number", "CNY", value, 0.92, "confirmed", price.group());
-            }
-            Matcher budget = BUDGET.matcher(sourceText);
-            if (budget.find()) {
-                String value = budget.group(1).replace(",", "");
-                addFact(facts, "fact_5", "ent_1", "budget_limit", value,
-                        "number", "CNY", value, 0.90, "confirmed", budget.group());
+            if (mainEntityResolved) {
+                Matcher sub = SUBSCRIPTION.matcher(sourceText);
+                if (sub.find()) {
+                    entity.put("name", sub.group(1).trim());
+                }
+                Matcher renewal = RENEWAL.matcher(sourceText);
+                if (renewal.find()) {
+                    String due = renewal.group(1);
+                    addFact(facts, "fact_1", "ent_1", "subscription_renewal_at", due,
+                            "date", null, due, 0.92, "confirmed", renewal.group());
+                    addEvent(events, "event_1", "subscription_renewal", "会员自动续费",
+                            null, due + "T00:00:00+08:00", "ent_1", 0.90, renewal.group());
+                }
+                addFact(facts, "fact_2", "ent_1", "subscription_cycle",
+                        sourceText.contains("按月") ? "monthly" : "yearly",
+                        "string", null, null, 0.90, "confirmed", "订阅周期");
+                addFact(facts, "fact_3", "ent_1", "auto_renew",
+                        sourceText.contains("自动续费") ? "true" : "false",
+                        "boolean", null, null, 0.90, "confirmed", "自动续费");
+                Matcher price = PRICE.matcher(sourceText);
+                if (price.find()) {
+                    String value = price.group(1).replace(",", "");
+                    addFact(facts, "fact_4", "ent_1", "subscription_price", value,
+                            "number", "CNY", value, 0.92, "confirmed", price.group());
+                }
+                Matcher budget = BUDGET.matcher(sourceText);
+                if (budget.find()) {
+                    String value = budget.group(1).replace(",", "");
+                    addFact(facts, "fact_5", "ent_1", "budget_limit", value,
+                            "number", "CNY", value, 0.90, "confirmed", budget.group());
+                }
             }
         } else {
-            Matcher goal = GOAL.matcher(sourceText);
-            if (goal.find()) {
-                entity.put("name", goal.group(1).trim());
-                addFact(facts, "fact_1", "ent_1", "goal_target", goal.group(1).trim(),
-                        "string", null, null, 0.88, "confirmed", goal.group());
-            }
-            if (firstDate != null) {
-                addFact(facts, "fact_2", "ent_1", "goal_deadline", firstDate,
-                        "date", null, firstDate, 0.85, "confirmed", firstDate);
+            if (mainEntityResolved) {
+                Matcher goal = GOAL.matcher(sourceText);
+                if (goal.find()) {
+                    entity.put("name", goal.group(1).trim());
+                    addFact(facts, "fact_1", "ent_1", "goal_target", goal.group(1).trim(),
+                            "string", null, null, 0.88, "confirmed", goal.group());
+                }
+                if (firstDate != null) {
+                    addFact(facts, "fact_2", "ent_1", "goal_deadline", firstDate,
+                            "date", null, firstDate, 0.85, "confirmed", firstDate);
+                }
             }
             Matcher task = TASK.matcher(sourceText);
             if (task.find()) {
@@ -264,17 +279,18 @@ public class RuleBasedExtractor {
         return "study_plan";
     }
 
+    /** 识别主体名称；识别不到返回 null（12-14 契约 6.3：不造"未命名X"，由调用方跳过并告警） */
     private String detectEntityName(String text, String documentType) {
         if ("invoice".equals(documentType)) {
             Matcher product = PRODUCT.matcher(text);
-            return product.find() ? product.group(1).trim() : "未命名设备";
+            return product.find() ? product.group(1).trim() : null;
         }
         if ("subscription".equals(documentType)) {
             Matcher sub = SUBSCRIPTION.matcher(text);
-            return sub.find() ? sub.group(1).trim() : "未命名订阅";
+            return sub.find() ? sub.group(1).trim() : null;
         }
         Matcher goal = GOAL.matcher(text);
-        return goal.find() ? goal.group(1).trim() : "未命名目标";
+        return goal.find() ? goal.group(1).trim() : null;
     }
 
     private String findDate(String text) {

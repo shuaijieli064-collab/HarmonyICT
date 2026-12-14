@@ -64,7 +64,7 @@ export interface ActionItem {
 }
 
 /** 上传文件状态 */
-export type UploadStatus = "pending" | "uploading" | "extracting" | "done" | "failed";
+export type UploadStatus = "pending" | "uploading" | "extracting" | "review" | "done" | "failed";
 
 /** 上传文件条目（sourceId 为契约 4.2 第一步返回，失败重试轮询时复用） */
 export interface UploadFileItem {
