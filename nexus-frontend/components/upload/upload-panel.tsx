@@ -7,11 +7,13 @@ import { FACT_STATUS_MAP, UPLOAD_ACCEPT, UPLOAD_MAX_SIZE_MB } from "@/lib/consta
 import {
   confirmExtraction,
   getExtractionPreview,
+  listSources,
   pollExtraction,
   uploadFile,
   validateUploadFile,
 } from "@/services/upload";
-import type { ExtractionPreview } from "@/services/upload";
+import type { ExtractionPreview, SourceRecord } from "@/services/upload";
+import { formatDateTime } from "@/lib/format-time";
 import type { Fact, UploadFileItem } from "@/types";
 
 /** 文件上传交互组件：拖拽 + 点击选择 + 两段进度 + 事实结果展示
@@ -30,6 +32,63 @@ export default function UploadPanel() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  /** 契约 6.1 补充（12-14 审计）：持久来源列表——刷新页面后 pending_review 的确认入口不丢失 */
+  const [sources, setSources] = useState<SourceRecord[] | null>(null);
+  const [sourcePreviews, setSourcePreviews] = useState<Record<string, ExtractionPreview | "failed">>({});
+  const [sourceConfirming, setSourceConfirming] = useState<string | null>(null);
+
+  /** 加载最近来源列表（挂载 + nexus:sources-changed 事件时刷新） */
+  const refreshSources = useCallback(() => {
+    listSources()
+      .then((records) => {
+        setSources(records);
+        // 为每个待确认来源拉预览（正常演示场景最多 1~2 条，量可控）
+        for (const record of records) {
+          if (record.status === "pending_review") {
+            getExtractionPreview(record.sourceId)
+              .then((preview) =>
+                setSourcePreviews((prev) => ({ ...prev, [record.sourceId]: preview }))
+              )
+              .catch(() =>
+                setSourcePreviews((prev) => ({ ...prev, [record.sourceId]: "failed" }))
+              );
+          }
+        }
+      })
+      .catch(() => setSources([]));
+  }, []);
+
+  useEffect(() => {
+    refreshSources();
+    const onChanged = () => refreshSources();
+    window.addEventListener("nexus:sources-changed", onChanged);
+    return () => window.removeEventListener("nexus:sources-changed", onChanged);
+  }, [refreshSources]);
+
+  /** 来源列表行的确认/丢弃：成功后刷新列表并提示落库结果 */
+  const onSourceConfirm = useCallback(
+    (record: SourceRecord, action: "confirm" | "discard") => {
+      if (sourceConfirming) return;
+      setSourceConfirming(record.sourceId);
+      confirmExtraction(record.sourceId, action)
+        .then((result) => {
+          setNotice(
+            action === "confirm"
+              ? `已确认入库：${result.factsCreated} 条事实、${result.eventsCreated} 条事件`
+              : "已丢弃抽取结果（原文仍可在 Ask NEXUS 中引用）"
+          );
+        })
+        .catch((err: unknown) => {
+          setNotice(err instanceof Error ? err.message : "确认操作失败，请重试");
+        })
+        .finally(() => {
+          setSourceConfirming(null);
+          refreshSources();
+        });
+    },
+    // refreshSources 稳定（useCallback 无依赖）；列表刷新由其内部完成
+    [refreshSources, sourceConfirming]
+  );
 
   /** 全局拦截拖拽默认行为：防止文件拖到上传框之外时浏览器直接打开文件（页面跳走） */
   useEffect(() => {
@@ -225,6 +284,22 @@ export default function UploadPanel() {
     failed: "失败",
   };
 
+  /** 契约 5.2 来源状态 → 展示文案（pending_review 行附确认/丢弃入口） */
+  const SOURCE_STATUS_TEXT: Record<SourceRecord["status"], string> = {
+    pending: "等待抽取",
+    parsing: "AI 抽取中",
+    parsed: "已入库",
+    pending_review: "待确认入库",
+    failed: "抽取失败",
+  };
+  const SOURCE_STATUS_CLASS: Record<SourceRecord["status"], string> = {
+    pending: "text-muted",
+    parsing: "text-secondary",
+    parsed: "text-success",
+    pending_review: "text-warning",
+    failed: "text-danger",
+  };
+
   return (
     <div className="space-y-4">
       <div
@@ -268,6 +343,74 @@ export default function UploadPanel() {
 
 
       {notice && <p className="text-sm text-warning">{notice}</p>}
+
+      {/* 持久来源列表：刷新页面后仍可见，pending_review 条目可直接确认/丢弃 */}
+      {sources !== null && sources.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-secondary">我的资料（最近 {sources.length} 条）</p>
+          {sources.map((record) => {
+            const preview = sourcePreviews[record.sourceId];
+            return (
+              <div key={record.sourceId} className="rounded-xl border border-secondary/10 bg-card p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-content">{record.fileName}</p>
+                    <p className="text-xs text-muted">
+                      {formatSize(record.fileSize)} · {formatDateTime(record.createdAt)}
+                    </p>
+                  </div>
+                  <span className={cn("shrink-0 text-xs", SOURCE_STATUS_CLASS[record.status])}>
+                    {SOURCE_STATUS_TEXT[record.status]}
+                  </span>
+                </div>
+                {record.status === "pending_review" && (
+                  <div className="mt-3 space-y-3 rounded-lg border border-warning/40 bg-warning/5 p-3">
+                    <p className="text-xs font-semibold text-content">
+                      上次抽取完成但尚未确认，确认后才会写入你的世界模型：
+                      {preview === "failed" ? (
+                        <span className="ml-1 font-normal text-danger">预览加载失败，可直接确认或丢弃</span>
+                      ) : preview ? (
+                        <span className="ml-1 font-normal text-secondary">
+                          {preview.factsCount} 条事实 · {preview.eventsCount} 条事件
+                        </span>
+                      ) : (
+                        <span className="ml-1 font-normal text-muted">预览加载中…</span>
+                      )}
+                    </p>
+                    {preview && preview !== "failed" && preview.warnings.length > 0 && (
+                      <div className="rounded-md bg-warning/10 p-2">
+                        <ul className="space-y-0.5">
+                          {preview.warnings.map((warning, index) => (
+                            <li key={index} className="text-xs text-warning">{warning}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onSourceConfirm(record, "confirm")}
+                        disabled={sourceConfirming !== null}
+                        className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"
+                      >
+                        {sourceConfirming === record.sourceId ? "处理中…" : "确认入库"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSourceConfirm(record, "discard")}
+                        disabled={sourceConfirming !== null}
+                        className="rounded-lg border border-secondary/30 px-3 py-1.5 text-xs text-secondary transition-colors hover:bg-card-hover disabled:opacity-60"
+                      >
+                        丢弃
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {files.map((file) => {
         const preview = previews[file.id];

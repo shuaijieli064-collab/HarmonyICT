@@ -194,6 +194,24 @@ export function getExtractionPreview(sourceId: string): Promise<ExtractionPrevie
   return request<ExtractionPreview>(`/api/v1/sources/${sourceId}/extraction-preview`);
 }
 
+/** 来源记录（契约 5.2 来源列表）：用于上传面板持久化展示与 pending_review 恢复确认 */
+export interface SourceRecord {
+  sourceId: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  status: "pending" | "parsing" | "parsed" | "pending_review" | "failed";
+  createdAt: string;
+}
+
+/** 来源分页列表（契约 5.2）：取最近 pageSize 条，供上传面板挂载时恢复待确认来源 */
+export async function listSources(pageSize = 20): Promise<SourceRecord[]> {
+  const page = await request<PageEnvelope<SourceRecord>>("/api/v1/sources", {
+    query: { page: 1, pageSize },
+  });
+  return page.records;
+}
+
 /** 抽取确认/丢弃（契约 6.1）：confirm 落库，discard 丢弃（原文分片保留） */
 export function confirmExtraction(
   sourceId: string,

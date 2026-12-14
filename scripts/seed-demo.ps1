@@ -60,12 +60,23 @@ $upload = Invoke-RestMethod -Uri "$BaseUrl/api/v1/sources/upload" -Method Post -
 # 后端 txt 白名单已放行 octet-stream（pwsh -Form 对文本文件默认发该类型），失败必须显式暴露
 if ($upload.code -ne 0) { throw "上传失败: $($upload.message)" }
 Write-Step "上传资料 sourceId=$($upload.data.sourceId)"
-$deadline = (Get-Date).AddSeconds(60)
+$deadline = (Get-Date).AddSeconds(120)
 do {
     Start-Sleep 3
     $src = Invoke-RestMethod -Uri "$BaseUrl/api/v1/sources?page=1&pageSize=3" -Headers $headers
     $target = $src.data.records | Where-Object { $_.sourceId -eq $upload.data.sourceId }
-} while ($target.status -eq "pending" -and (Get-Date) -lt $deadline)
+    # 契约 6.1 两阶段（12-14 增补）：抽取停在 pending_review 等人工确认。
+    # 演示数据必须有事实，seed 场景自动确认入库，否则确认卡片只在会话内可见、重跑 seed 后事实为 0
+    if ($target.status -eq "pending_review") {
+        Write-Step "抽取完成待确认 — seed 自动确认入库"
+        $confirm = Invoke-RestMethod -Uri "$BaseUrl/api/v1/sources/$($upload.data.sourceId)/confirm-extraction" `
+            -Method Post -Headers $headers -ContentType "application/json" -Body '{"action":"confirm"}'
+        if ($confirm.code -ne 0) { throw "确认入库失败: $($confirm.message)" }
+        Write-Host ("  落库: {0} 条事实 · {1} 条事件" -f $confirm.data.factsCreated, $confirm.data.eventsCreated)
+        $detail = Invoke-RestMethod -Uri "$BaseUrl/api/v1/sources/$($upload.data.sourceId)" -Headers $headers
+        $target = $detail.data
+    }
+} while (($target.status -eq "pending" -or $target.status -eq "parsing") -and (Get-Date) -lt $deadline)
 if ($target.status -ne "parsed") { Write-Warning "抽取状态: $($target.status)（mock 模式仅支持 TXT）" }
 $facts = Invoke-RestMethod -Uri "$BaseUrl/api/v1/facts?page=1&pageSize=1" -Headers $headers
 Write-Step "事实总数: $($facts.data.total)"

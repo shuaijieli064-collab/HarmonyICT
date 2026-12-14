@@ -567,7 +567,7 @@ public class ExtractionPipelineService {
             notification.setCategory("system");
             notification.setTitle("文档抽取失败");
             notification.setContent("「" + source.getFileName() + "」解析未成功：" + reason
-                    + "。可删除后重新上传，或上传其他格式（PDF/DOCX/TXT）。");
+                    + "。请上传修正后的文件，或换其他格式（PDF/DOCX/TXT）重试。");
             notification.setRefType("source");
             notification.setRefId(source.getId());
             notification.setCreatedAt(now);
