@@ -1,0 +1,23 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="1280.50005" height="720" viewBox="0 0 1280.50005 720" font-family="&quot;微软雅黑&quot;, sans-serif"><defs><linearGradient id="txtgrad1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7030A0" /><stop offset="1" stop-color="#0070C0" /></linearGradient></defs><rect x="0" y="0" width="1280.5" height="720" fill="#FFFFFF" />
+<g id="layout-shape-17" data-pptx-object="picture" data-pptx-frame="0 0 1280 720" data-pptx-source-ref="layout:17">
+<image data-pptx-object="picture" data-pptx-frame="0 0 1280 720" href="../images/image1.jpeg" x="0" y="0" width="1280" height="720" preserveAspectRatio="none" />
+</g>
+<g id="layout-shape-16" data-pptx-object="picture" data-pptx-frame="0 245.13 1280 474.87" data-pptx-source-ref="layout:16">
+<image data-pptx-object="picture" data-pptx-frame="0 245.13 1280 474.87" href="../images/image2.png" x="0" y="245.13" width="1280" height="474.87" preserveAspectRatio="none" />
+</g>
+<g id="layout-shape-6" data-pptx-object="picture" data-pptx-frame="390.13 326.73 476.73 298.8" data-pptx-source-ref="layout:6">
+<image data-pptx-object="picture" data-pptx-frame="390.13 326.73 476.73 298.8" href="../images/image3.png" x="390.13" y="326.73" width="476.73" height="298.8" preserveAspectRatio="none" />
+</g>
+<g id="layout-shape-18" data-pptx-object="picture" data-pptx-frame="40.6 39.4 157.6 34.47" data-pptx-source-ref="layout:18">
+<svg data-pptx-object="picture" data-pptx-frame="40.6 39.4 157.6 34.47" x="40.6" y="39.4" width="157.6" height="34.47" viewBox="0 0.00085 1 0.9983" preserveAspectRatio="none" overflow="hidden"><image href="../images/image4.png" x="0" y="0" width="1" height="1" preserveAspectRatio="none" /></svg>
+</g>
+<g id="layout-shape-19" data-pptx-object="picture" data-pptx-frame="1081.07 662.8 159.2 17.87" data-pptx-source-ref="layout:19">
+<image data-pptx-object="picture" data-pptx-frame="1081.07 662.8 159.2 17.87" href="../images/image5.png" x="1081.07" y="662.8" width="159.2" height="17.87" preserveAspectRatio="none" />
+</g>
+<g id="shape-4" data-pptx-object="shape" data-pptx-frame="39.13 76.69 1190.61 174.49" data-pptx-prst="rect" data-pptx-source-ref="slide:4" data-pptx-semantic-object="shape">
+<path d="M 39.13 76.69 L 1229.74 76.69 L 1229.74 251.18 L 39.13 251.18 Z" fill="none" data-pptx-part="geometry" />
+
+
+<text x="634.43" y="128.15611549" text-anchor="middle" xml:space="preserve" font-size="48" fill="url(#txtgrad1)" font-weight="bold" letter-spacing="-2" data-pptx-text-baseline="metrics-v1" data-pptx-text-model="paragraphs" data-paragraph-line-height="52.8"><tspan><tspan fill-opacity="1" font-style="normal" text-decoration="none">第十一届华为</tspan><tspan fill-opacity="1" font-style="normal" text-decoration="none">ICT</tspan><tspan fill-opacity="1" font-style="normal" text-decoration="none">大赛创新赛</tspan></tspan><tspan font-size="37.33" data-paragraph-space-before="2.133333"><tspan fill-opacity="1" font-weight="normal" font-style="normal" text-decoration="none">赛题</tspan><tspan fill-opacity="1" font-weight="normal" font-style="normal" text-decoration="none">1</tspan><tspan fill-opacity="1" font-weight="normal" font-style="normal" text-decoration="none">：基于华为云产品打造</tspan><tspan fill-opacity="1" font-weight="normal" font-style="normal" text-decoration="none">AI</tspan><tspan fill-opacity="1" font-weight="normal" font-style="normal" text-decoration="none">创新应用 </tspan></tspan><tspan font-size="37.33"><tspan fill-opacity="1" font-style="normal" text-decoration="none">“学校</tspan><tspan fill-opacity="1" font-style="normal" text-decoration="none">+</tspan><tspan fill-opacity="1" font-style="normal" text-decoration="none">队名</tspan><tspan fill-opacity="1" font-style="normal" text-decoration="none">+</tspan><tspan fill-opacity="1" font-style="normal" text-decoration="none">作品名”</tspan></tspan></text>
+</g></svg>
