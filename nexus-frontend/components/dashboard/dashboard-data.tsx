@@ -18,6 +18,7 @@ import { getBriefing } from "@/services/briefing";
 import { isLoggedIn } from "@/services/auth";
 import { AuthExpiredError } from "@/lib/http";
 import { USE_MOCK_FALLBACK } from "@/lib/constants";
+import { formatDateTime } from "@/lib/format-time";
 import { MOCK_ACTIONS, MOCK_GOALS } from "@/mock/dashboard";
 import HealthGauge from "@/components/dashboard/health-gauge";
 import type {
@@ -32,8 +33,8 @@ import type {
 } from "@/types";
 import type { BriefingResponse } from "@/services/briefing";
 
-/** 驾驶舱数据区（已切真实接口）：状态指标、近期事件、风险摘要、Agent 任务。
- * 目标进度与今日行动契约暂无对应接口，沿用 Mock（mock/dashboard.ts 已标注）。
+/** 驾驶舱数据区（已切真实接口）：状态指标、近期事件、风险摘要、Agent 执行记录。
+ * 目标进度与今日行动契约暂无对应接口：默认不渲染（隐藏空区块），设 NEXT_PUBLIC_USE_MOCK_DATA=true 才显示 Mock。
  */
 
 function toStatusMetric(metrics: {
@@ -56,7 +57,7 @@ function toTimelineEvent(event: EventItem): WorldEvent {
     id: event.id,
     title: event.title,
     description: event.description || event.eventType,
-    occurredAt: event.occurredAt.replace("T", " ").slice(0, 16),
+    occurredAt: formatDateTime(event.occurredAt),
     kind: "fact",
   };
 }
@@ -87,7 +88,7 @@ function toAgentTask(run: AgentRun): AgentTask {
     id: run.id,
     title: run.intent,
     status,
-    updatedAt: (run.finishedAt ?? run.startedAt ?? "").replace("T", " ").slice(0, 16),
+    updatedAt: formatDateTime(run.finishedAt ?? run.startedAt ?? ""),
   };
 }
 
@@ -287,14 +288,14 @@ export default function DashboardData() {
             ) : (
               <div className="space-y-3">
                 {state.risks.map((risk) => (
-                  <RiskSummaryCard key={risk.id} risk={risk} />
+                  <RiskSummaryCard key={risk.id} risk={risk} expandable />
                 ))}
               </div>
             )}
           </section>
 
-          <section aria-label="Agent 任务">
-            <h2 className="mb-3 text-base font-semibold text-content">Agent 任务</h2>
+          <section aria-label="Agent 执行记录">
+            <h2 className="mb-3 text-base font-semibold text-content">Agent 执行记录</h2>
             {state.runs.length === 0 ? (
               <p className="rounded-xl border border-secondary/10 bg-card p-4 text-sm text-muted">
                 暂无执行记录，可在 Agent 中心发起
@@ -310,31 +311,23 @@ export default function DashboardData() {
         </div>
       </div>
 
-      <section aria-label="目标进度">
-        <h2 className="mb-3 text-base font-semibold text-content">目标进度</h2>
-        {USE_MOCK_FALLBACK ? (
+      {USE_MOCK_FALLBACK && (
+        <section aria-label="目标进度">
+          <h2 className="mb-3 text-base font-semibold text-content">目标进度</h2>
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {MOCK_GOALS.map((goal) => (
               <GoalProgressCard key={goal.id} goal={goal} />
             ))}
           </div>
-        ) : (
-          <p className="rounded-xl border border-secondary/10 bg-card p-4 text-sm text-muted">
-            目标进度为演示数据（契约暂无对应接口），设 NEXT_PUBLIC_USE_MOCK_DATA=true 开启
-          </p>
-        )}
-      </section>
+        </section>
+      )}
 
-      <section aria-label="今日行动">
-        <h2 className="mb-3 text-base font-semibold text-content">今日行动</h2>
-        {USE_MOCK_FALLBACK ? (
+      {USE_MOCK_FALLBACK && (
+        <section aria-label="今日行动">
+          <h2 className="mb-3 text-base font-semibold text-content">今日行动</h2>
           <TodayActions actions={MOCK_ACTIONS} />
-        ) : (
-          <p className="rounded-xl border border-secondary/10 bg-card p-4 text-sm text-muted">
-            今日行动为演示数据（契约暂无对应接口），设 NEXT_PUBLIC_USE_MOCK_DATA=true 开启
-          </p>
-        )}
-      </section>
+        </section>
+      )}
     </>
   );
 }

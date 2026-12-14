@@ -110,38 +110,97 @@ interface PageEnvelope<T> {
   total: number;
 }
 
+/** 抽取预览（契约 6.1，12-14 增补）：pending_review 来源的待入库内容快照 + 告警 */
+export interface ExtractionPreview {
+  sourceId: string;
+  fileName: string;
+  status: "pending_review";
+  factsCount: number;
+  eventsCount: number;
+  facts: Array<{
+    subjectType: string;
+    subjectName: string;
+    predicate: string;
+    objectValue: string;
+    confidence: number;
+  }>;
+  events: Array<{
+    eventType: string;
+    title: string;
+    occurredAt: string | null;
+    confidence: number;
+  }>;
+  warnings: string[];
+}
+
+/** 抽取确认响应（契约 6.1）：confirm 返回落库条数，discard 返回 0 */
+export interface ExtractionConfirmResult {
+  sourceId: string;
+  status: "parsed";
+  factsCreated: number;
+  eventsCreated: number;
+  warnings: string[];
+}
+
+/** 轮询结论：facts=抽取完成有事实 / empty=完成但无事实 / review=待人工确认入库（契约 6.1） */
+export type PollOutcome =
+  | { kind: "facts"; facts: Fact[] }
+  | { kind: "empty" }
+  | { kind: "review" };
+
 async function fetchSourceFacts(sourceId: string): Promise<PageEnvelope<Fact>> {
   return request<PageEnvelope<Fact>>("/api/v1/facts", {
     query: { sourceId, status: "active", page: 1, pageSize: POLL_PAGE_SIZE },
   });
 }
 
-/** 轮询抽取结果（契约 4.2 第二步）：sourceId 名下出现 active 事实即完成；
- * 每轮同步核对来源状态：parsed 且 0 条事实 → 立即完成（避免干等 60s 误报超时）；
+/** 轮询抽取结果（契约 4.2 第二步 + 6.1 待确认扩展）：
+ * sourceId 名下出现 active 事实即完成；来源 parsed 且 0 条事实 → 立即完成（避免干等 60s 误报超时）；
+ * pending_review → 抽取完成、等待用户确认入库（前端拉预览弹确认卡片）；
  * failed → 明确失败；超时 → 提示稍后在来源列表查看。
  */
 export async function pollExtraction(
   sourceId: string,
   onProgress: ProgressCallback
-): Promise<Fact[]> {
+): Promise<PollOutcome> {
   const deadline = Date.now() + POLL_TIMEOUT_MS;
   while (Date.now() < deadline) {
     const page = await fetchSourceFacts(sourceId);
     if (page.records.length > 0) {
       onProgress(100, "extracting");
-      return page.records;
+      return { kind: "facts", facts: page.records };
     }
     const source = await request<{ status?: string }>(`/api/v1/sources/${sourceId}`);
     if (source.status === "failed") {
       throw new Error("AI 抽取失败，请检查文件内容后重新上传");
     }
+    if (source.status === "pending_review") {
+      onProgress(100, "extracting");
+      return { kind: "review" };
+    }
     if (source.status === "parsed") {
       onProgress(100, "extracting");
-      return [];
+      return { kind: "empty" };
     }
     onProgress(Math.min(95, Math.round(((POLL_TIMEOUT_MS - (deadline - Date.now())) / POLL_TIMEOUT_MS) * 100)), "extracting");
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }
 
   throw new Error("抽取超时，请稍后在来源列表查看状态");
+}
+
+/** 抽取预览（契约 6.1）：pending_review 来源的待入库内容与告警 */
+export function getExtractionPreview(sourceId: string): Promise<ExtractionPreview> {
+  return request<ExtractionPreview>(`/api/v1/sources/${sourceId}/extraction-preview`);
+}
+
+/** 抽取确认/丢弃（契约 6.1）：confirm 落库，discard 丢弃（原文分片保留） */
+export function confirmExtraction(
+  sourceId: string,
+  action: "confirm" | "discard"
+): Promise<ExtractionConfirmResult> {
+  return request<ExtractionConfirmResult>(`/api/v1/sources/${sourceId}/confirm-extraction`, {
+    method: "POST",
+    body: { action },
+  });
 }

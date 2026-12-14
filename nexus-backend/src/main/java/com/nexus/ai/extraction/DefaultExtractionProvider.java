@@ -81,7 +81,8 @@ public class DefaultExtractionProvider implements ExtractionProvider {
                 }
                 return new ExtractionRequest.ExtractionResult(
                         parsed.facts(), parsed.overallConfidence(), parsed.events(),
-                        parsed.extractionId(), parsed.source(), parsed.language(), parsed.extractedAt());
+                        parsed.extractionId(), parsed.source(), parsed.language(), parsed.extractedAt(),
+                        parsed.warnings());
             } catch (ExtractionSchemaException e) {
                 if (attempt >= maxRetries) {
                     log.error("抽取结果不符合 Schema，已重试 {} 次", maxRetries, e);

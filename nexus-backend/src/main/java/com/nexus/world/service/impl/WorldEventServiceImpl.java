@@ -7,6 +7,7 @@ import com.nexus.common.result.PageResult;
 import com.nexus.common.result.ResultCode;
 import com.nexus.world.dto.EventCreateRequest;
 import com.nexus.world.dto.EventResponse;
+import com.nexus.world.dto.EventUpdateRequest;
 import com.nexus.world.entity.WorldEntity;
 import com.nexus.world.entity.WorldEvent;
 import com.nexus.world.entity.WorldSource;
@@ -84,6 +85,47 @@ public class WorldEventServiceImpl implements WorldEventService {
         IPage<WorldEvent> result = eventMapper.selectPage(WorldEntityServiceImpl.clampPage(page, pageSize), wrapper);
         List<EventResponse> records = result.getRecords().stream().map(EventResponse::from).toList();
         return PageResult.of(records, result.getTotal(), result.getCurrent(), result.getSize());
+    }
+
+    @Override
+    public EventResponse update(Long userId, Long id, EventUpdateRequest request) {
+        WorldEvent event = eventMapper.selectOne(new LambdaQueryWrapper<WorldEvent>()
+                .eq(WorldEvent::getId, id)
+                .eq(WorldEvent::getUserId, userId));
+        if (event == null) {
+            throw new BizException(ResultCode.RESOURCE_NOT_FOUND);
+        }
+        if (request.eventType() != null && !request.eventType().isBlank()) {
+            event.setEventType(request.eventType());
+        }
+        if (request.title() != null && !request.title().isBlank()) {
+            event.setTitle(request.title());
+        }
+        if (request.description() != null) {
+            event.setDescription(request.description());
+        }
+        if (request.occurredAt() != null) {
+            event.setOccurredAt(request.occurredAt());
+        }
+        if (request.entityId() != null) {
+            requireOwnership(entityMapper.selectCount(new LambdaQueryWrapper<WorldEntity>()
+                    .eq(WorldEntity::getId, request.entityId())
+                    .eq(WorldEntity::getUserId, userId)), ResultCode.WORLD_ENTITY_NOT_FOUND);
+            event.setEntityId(request.entityId());
+        }
+        event.setUpdatedAt(Instant.now());
+        eventMapper.updateById(event);
+        return EventResponse.from(event);
+    }
+
+    @Override
+    public void delete(Long userId, Long id) {
+        int deleted = eventMapper.delete(new LambdaQueryWrapper<WorldEvent>()
+                .eq(WorldEvent::getId, id)
+                .eq(WorldEvent::getUserId, userId));
+        if (deleted == 0) {
+            throw new BizException(ResultCode.RESOURCE_NOT_FOUND);
+        }
     }
 
     private void requireOwnership(Long count, ResultCode notFound) {

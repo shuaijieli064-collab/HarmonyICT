@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS world_sources (
     created_at  TIMESTAMP    NOT NULL,
     updated_at  TIMESTAMP    NOT NULL,
     CONSTRAINT chk_source_type CHECK (source_type IN ('upload','ocr','manual')),
-    CONSTRAINT chk_source_status CHECK (status IN ('pending','parsing','parsed','failed'))
+    CONSTRAINT chk_source_status CHECK (status IN ('pending','parsing','parsed','pending_review','failed'))
 );
 CREATE INDEX IF NOT EXISTS idx_ws_user_status ON world_sources (user_id, status);
 CREATE INDEX IF NOT EXISTS idx_ws_user_sha256 ON world_sources (user_id, sha256);

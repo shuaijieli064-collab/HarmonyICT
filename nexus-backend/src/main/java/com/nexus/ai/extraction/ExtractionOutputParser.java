@@ -188,6 +188,20 @@ public class ExtractionOutputParser {
         String extractedAt = text(root, "extracted_at", "extractedAt");
         Map<String, Object> source = objectMap(field(root, "source", "source"));
 
+        // 12-14 增补契约 6.3：抽取 JSON 根节点自带的 warnings（如 mock 抽取器的 W-DATE-INFERRED /
+        // W-NAME-MISSING）合并透出，不再只留在原始 JSON 里；兼容字符串与 {code,message} 对象两种形态
+        JsonNode rootWarnings = root.path("warnings");
+        if (rootWarnings.isArray()) {
+            for (JsonNode item : rootWarnings) {
+                String text = item.isObject()
+                        ? text(item, "message", "message")
+                        : item.asText(null);
+                if (text != null && !text.isBlank()) {
+                    warnings.add(text);
+                }
+            }
+        }
+
         return new ParsedExtraction(List.copyOf(facts), Math.round(overall * 100.0) / 100.0,
                 events, extractionId, source, language, extractedAt, List.copyOf(warnings));
     }

@@ -4,11 +4,20 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { cn, formatSize, generateId } from "@/lib/utils";
 import { FACT_STATUS_MAP, UPLOAD_ACCEPT, UPLOAD_MAX_SIZE_MB } from "@/lib/constants";
-import { pollExtraction, uploadFile, validateUploadFile } from "@/services/upload";
+import {
+  confirmExtraction,
+  getExtractionPreview,
+  pollExtraction,
+  uploadFile,
+  validateUploadFile,
+} from "@/services/upload";
+import type { ExtractionPreview } from "@/services/upload";
 import type { Fact, UploadFileItem } from "@/types";
 
 /** 文件上传交互组件：拖拽 + 点击选择 + 两段进度 + 事实结果展示
  * 契约 4.2 异步两步：上传拿 sourceId → 轮询事实（2s 间隔 / 60s 超时），已走 services/upload.ts 真实接口（需先登录）。
+ * 契约 6.1（12-14 增补）：抽取完成后进入 pending_review，展示预览卡片（待入库内容 + 告警），
+ * 用户确认入库或丢弃后才生效——不再「上传即自动入库」。
  * 异常兜底：白名单/大小预校验拦截、失败原因展示、超时/失败可重试轮询（复用已返回的 sourceId）。
  */
 export default function UploadPanel() {
@@ -17,8 +26,10 @@ export default function UploadPanel() {
   const [dragOver, setDragOver] = useState(false);
   const [files, setFiles] = useState<UploadFileItem[]>([]);
   const [results, setResults] = useState<Record<string, Fact[]>>({});
+  const [previews, setPreviews] = useState<Record<string, ExtractionPreview | "failed">>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
 
   /** 全局拦截拖拽默认行为：防止文件拖到上传框之外时浏览器直接打开文件（页面跳走） */
   useEffect(() => {
@@ -47,11 +58,19 @@ export default function UploadPanel() {
     (id: string, sourceId: string) => {
       void (async () => {
         try {
-          const facts = await pollExtraction(sourceId, (progress) => {
+          const outcome = await pollExtraction(sourceId, (progress) => {
             updateFile(id, { progress, status: "extracting" });
           });
-          updateFile(id, { status: "done" });
-          setResults((prev) => ({ ...prev, [id]: facts }));
+          if (outcome.kind === "review") {
+            // 契约 6.1：抽取完成等待确认入库，拉预览展示确认卡片
+            updateFile(id, { status: "review" });
+            getExtractionPreview(sourceId)
+              .then((preview) => setPreviews((prev) => ({ ...prev, [id]: preview })))
+              .catch(() => setPreviews((prev) => ({ ...prev, [id]: "failed" })));
+          } else {
+            updateFile(id, { status: "done" });
+            setResults((prev) => ({ ...prev, [id]: outcome.kind === "facts" ? outcome.facts : [] }));
+          }
           setErrors((prev) => {
             const next = { ...prev };
             delete next[id];
@@ -69,6 +88,40 @@ export default function UploadPanel() {
       })();
     },
     [notifySourcesChanged, updateFile]
+  );
+
+  /** 契约 6.1：确认入库 / 丢弃抽取结果。成功后条目转为 done 并刷新来源与驾驶舱数据 */
+  const onConfirm = useCallback(
+    (file: UploadFileItem, action: "confirm" | "discard") => {
+      if (!file.sourceId || confirming) return;
+      setConfirming(file.id);
+      setErrors((prev) => {
+        const next = { ...prev };
+        delete next[file.id];
+        return next;
+      });
+      confirmExtraction(file.sourceId, action)
+        .then((result) => {
+          updateFile(file.id, { status: "done" });
+          setResults((prev) => ({ ...prev, [file.id]: [] }));
+          setNotice(
+            action === "confirm"
+              ? `已确认入库：${result.factsCreated} 条事实、${result.eventsCreated} 条事件`
+              : "已丢弃抽取结果（原文仍可在 Ask NEXUS 中引用）"
+          );
+        })
+        .catch((err: unknown) => {
+          setErrors((prev) => ({
+            ...prev,
+            [file.id]: err instanceof Error ? err.message : "确认操作失败，请重试",
+          }));
+        })
+        .finally(() => {
+          setConfirming(null);
+          notifySourcesChanged();
+        });
+    },
+    [confirming, notifySourcesChanged, updateFile]
   );
 
 
@@ -143,10 +196,15 @@ export default function UploadPanel() {
     }
   };
 
-  /** 移除已完成/失败的上传条目：清 files/results/errors 三处关联数据（进行中不可移除，避免轮询句柄悬空） */
+  /** 移除已完成/失败的上传条目：清 files/results/errors/previews 四处关联数据（进行中不可移除，避免轮询句柄悬空） */
   const removeFile = (id: string) => {
     setFiles((prev) => prev.filter((item) => item.id !== id));
     setResults((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setPreviews((prev) => {
       const next = { ...prev };
       delete next[id];
       return next;
@@ -162,6 +220,7 @@ export default function UploadPanel() {
     pending: "等待中",
     uploading: "上传中",
     extracting: "AI 抽取中",
+    review: "待确认入库",
     done: "已完成",
     failed: "失败",
   };
@@ -210,7 +269,9 @@ export default function UploadPanel() {
 
       {notice && <p className="text-sm text-warning">{notice}</p>}
 
-      {files.map((file) => (
+      {files.map((file) => {
+        const preview = previews[file.id];
+        return (
         <div key={file.id} className="rounded-xl border border-secondary/10 bg-card p-4">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -222,12 +283,13 @@ export default function UploadPanel() {
                 className={cn(
                   "text-xs",
                   file.status === "failed" && "text-danger",
-                  file.status === "done" && "text-success"
+                  file.status === "done" && "text-success",
+                  file.status === "review" && "text-warning"
                 )}
               >
                 {STATUS_TEXT[file.status]}
               </span>
-              {(file.status === "done" || file.status === "failed") && (
+              {(file.status === "done" || file.status === "failed" || file.status === "review") && (
                 <button
                   type="button"
                   onClick={() => removeFile(file.id)}
@@ -251,6 +313,76 @@ export default function UploadPanel() {
                 aria-valuemax={100}
                 aria-label={`上传进度：${file.name}`}
               />
+            </div>
+          )}
+          {file.status === "review" && (
+            <div className="mt-3 space-y-3 rounded-lg border border-warning/40 bg-warning/5 p-3">
+              <p className="text-xs font-semibold text-content">
+                AI 抽取完成，确认后才会写入你的世界模型：
+                {preview === "failed" ? (
+                  <span className="ml-1 font-normal text-danger">预览加载失败，可直接确认或丢弃</span>
+                ) : preview ? (
+                  <span className="ml-1 font-normal text-secondary">
+                    {preview.factsCount} 条事实 · {preview.eventsCount} 条事件
+                  </span>
+                ) : (
+                  <span className="ml-1 font-normal text-muted">预览加载中…</span>
+                )}
+              </p>
+              {preview && preview !== "failed" && (
+                <>
+                  {preview.facts.length > 0 && (
+                    <ul className="space-y-1 text-xs text-secondary">
+                      {preview.facts.slice(0, 5).map((fact, index) => (
+                        <li key={index} className="truncate">
+                          <span className="text-muted">{fact.subjectName}</span>
+                          {" "}
+                          {fact.predicate}：{fact.objectValue}
+                          <span className="ml-1 text-muted">（置信度 {fact.confidence}）</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {preview.events.length > 0 && (
+                    <ul className="space-y-1 text-xs text-secondary">
+                      {preview.events.slice(0, 5).map((event, index) => (
+                        <li key={index} className="truncate">
+                          [事件] {event.title}
+                          <span className="ml-1 text-muted">（置信度 {event.confidence}）</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {preview.warnings.length > 0 && (
+                    <div className="rounded-md bg-warning/10 p-2">
+                      <p className="text-xs font-semibold text-warning">抽取告警</p>
+                      <ul className="mt-1 space-y-0.5">
+                        {preview.warnings.map((warning, index) => (
+                          <li key={index} className="text-xs text-warning">{warning}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </>
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => onConfirm(file, "confirm")}
+                  disabled={confirming !== null}
+                  className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"
+                >
+                  {confirming === file.id ? "处理中…" : "确认入库"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onConfirm(file, "discard")}
+                  disabled={confirming !== null}
+                  className="rounded-lg border border-secondary/30 px-3 py-1.5 text-xs text-secondary transition-colors hover:bg-card-hover disabled:opacity-60"
+                >
+                  丢弃
+                </button>
+              </div>
             </div>
           )}
           {errors[file.id] && (
@@ -307,7 +439,8 @@ export default function UploadPanel() {
             </div>
           )}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

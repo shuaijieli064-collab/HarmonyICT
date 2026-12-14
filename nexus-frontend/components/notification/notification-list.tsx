@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BellOff } from "lucide-react";
 import { NOTIFICATION_CATEGORY_MAP, UNREAD_REFRESH_EVENT } from "@/lib/constants";
+import { formatDateTime } from "@/lib/format-time";
 import { notificationCategoryIconOf } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 import { MotionItem, MotionList } from "@/components/ui/motion";
@@ -26,7 +27,7 @@ type LoadState =
   | { phase: "ready"; items: NotificationItem[]; total: number; unreadTotal: number };
 
 function formatTime(value: string | null): string {
-  return value ? value.replace("T", " ").slice(0, 16) : "";
+  return formatDateTime(value);
 }
 
 export default function NotificationList() {

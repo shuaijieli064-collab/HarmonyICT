@@ -80,6 +80,25 @@ export function createEvent(input: {
   return request<EventItem>("/api/v1/events", { method: "POST", body: input });
 }
 
+/** 更新事件（契约 6.2，12-14 增补）：仅传需要修改的字段 */
+export function updateEvent(
+  id: string,
+  input: {
+    eventType?: string;
+    title?: string;
+    description?: string;
+    occurredAt?: string;
+    entityId?: string;
+  }
+) {
+  return request<EventItem>(`/api/v1/events/${id}`, { method: "PUT", body: input });
+}
+
+/** 删除事件（契约 6.2，12-14 增补） */
+export function deleteEvent(id: string) {
+  return request<null>(`/api/v1/events/${id}`, { method: "DELETE" });
+}
+
 /** 解析实体 attributes JSON 字符串（后端为 String 存储，失败兜底空对象） */
 export function parseEntityAttributes(attributes: string): Record<string, unknown> {
   try {

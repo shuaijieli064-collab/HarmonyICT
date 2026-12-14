@@ -19,18 +19,29 @@ public record ExtractionRequest(String sourceId, String sourceText, List<String>
     /**
      * 抽取结果。events 与四个顶层字段按 2026-11-23 events 接入拍板补齐；
      * 两参数构造器保留，供既有单元测试与人工构造场景使用（events 默认为空列表）。
+     * warnings（12-14 增补契约 6.3）：Parser 层校验/丢弃告警 + 抽取 JSON 根节点 warnings 合并，
+     * 供编排服务透出前端（预览/确认响应），不再静默丢弃。
      *
      * @param extractionId 单次抽取任务 UUID，用于重试追踪与日志（不落库）
      * @param source       来源对象快照（不落库）
      * @param language     BCP 47 语言标签（不落库）
      * @param extractedAt  抽取完成时间，ISO 8601 UTC 字符串（不落库）
+     * @param warnings     抽取过程告警（如 E-LOW-CONF 低置信度丢弃、W-NAME-MISSING 无法识别主体名称）
      */
     public record ExtractionResult(List<ExtractedFact> facts, double overallConfidence,
                                    List<ExtractedEvent> events, String extractionId,
-                                   Map<String, Object> source, String language, String extractedAt) {
+                                   Map<String, Object> source, String language, String extractedAt,
+                                   List<String> warnings) {
 
         public ExtractionResult(List<ExtractedFact> facts, double overallConfidence) {
-            this(facts, overallConfidence, List.of(), null, null, null, null);
+            this(facts, overallConfidence, List.of(), null, null, null, null, List.of());
+        }
+
+        /** 7 参兼容构造（warnings 默认空列表），供既有调用与测试使用 */
+        public ExtractionResult(List<ExtractedFact> facts, double overallConfidence,
+                                List<ExtractedEvent> events, String extractionId,
+                                Map<String, Object> source, String language, String extractedAt) {
+            this(facts, overallConfidence, events, extractionId, source, language, extractedAt, List.of());
         }
     }
 

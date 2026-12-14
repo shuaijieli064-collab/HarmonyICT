@@ -87,7 +87,7 @@ class ExtractionConcurrencyGuardTest {
     void setUp() {
         pipeline = new ExtractionPipelineService(sourceMapper, eventMapper, chunkMapper, storageProvider,
                 textExtractor, extractionProvider, entityService, factService, eventService,
-                objectMapper, notificationMapper);
+                objectMapper, notificationMapper, new PendingExtractionStore());
         when(sourceMapper.selectById(9L)).thenReturn(pendingSource());
         when(sourceMapper.update(isNull(), any(Wrapper.class))).thenReturn(1);
         when(storageProvider.load(1L, "key-9")).thenReturn("stub".getBytes(StandardCharsets.UTF_8));

@@ -433,6 +433,53 @@ button {
   animation: bar-grow 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
+/* 路由进入动画（template.tsx）：必须用 CSS 而非 framer-motion——
+   SSR 首帧 opacity:0 的内容若依赖 JS 动画揭示，动画循环一旦不跑（dev/HMR/后台标签页
+   rAF 节流）整页就停在 opacity:0 白屏；CSS 动画在首次绘制时必然执行 */
+@keyframes route-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.route-enter {
+  animation: route-enter 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* 移动端抽屉（mobile-nav.tsx）：遮罩淡入 + 面板下滑，同样不依赖 JS 动画循环 */
+@keyframes drawer-overlay-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drawer-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.drawer-overlay-enter {
+  animation: drawer-overlay-enter 0.2s ease-out both;
+}
+
+.drawer-panel-enter {
+  animation: drawer-panel-enter 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 /* ── 7. 降级与可访问性 ──────────────────────────────────── */
 
 /* 不支持 backdrop-filter 的浏览器：加深底色保证可读性 */
@@ -449,7 +496,10 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .shimmer::after,
   .skeleton::after,
-  .bar-grow {
+  .bar-grow,
+  .route-enter,
+  .drawer-overlay-enter,
+  .drawer-panel-enter {
     display: none;
     animation: none;
   }

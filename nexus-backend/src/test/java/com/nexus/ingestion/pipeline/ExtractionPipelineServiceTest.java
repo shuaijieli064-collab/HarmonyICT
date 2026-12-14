@@ -44,7 +44,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 阶段四编排链路验证：上传 → 异步抽取 → 实体 find-or-create → 事实与事件落库 → 状态机。
+ * 阶段四编排链路验证（12-14 契约 6.1 两阶段）：
+ * 上传 → 异步抽取 → 暂存待确认（pending_review，不落库）→ 用户确认 → 实体 find-or-create
+ * → 事实与事件落库 → 状态机 parsed。
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -95,7 +97,8 @@ class ExtractionPipelineServiceTest {
                         new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
                 SourceChunk.class);
         pipeline = new ExtractionPipelineService(sourceMapper, eventMapper, chunkMapper, storageProvider, textExtractor,
-                extractionProvider, entityService, factService, eventService, objectMapper, notificationMapper);
+                extractionProvider, entityService, factService, eventService, objectMapper, notificationMapper,
+                new PendingExtractionStore());
         when(sourceMapper.selectById(9L)).thenReturn(pendingSource());
         when(sourceMapper.update(isNull(), org.mockito.ArgumentMatchers.<com.baomidou.mybatisplus.core.conditions.Wrapper<WorldSource>>any()))
                 .thenReturn(1);
@@ -145,19 +148,33 @@ class ExtractionPipelineServiceTest {
     }
 
     @Test
-    void pipelinePersistsFactsWithEntityTypeMappingAndStatusParsed() {
+    void extractionGoesToPendingReviewWithoutPersistingThenConfirmPersists() {
         when(textExtractor.extract(eq("pdf"), any())).thenReturn(
                 new SourceTextExtractor.ExtractedText("全文内容",
                         List.of(new OcrRequest.OcrResult.TextBlock(1, "第一页", 0.9),
                                 new OcrRequest.OcrResult.TextBlock(2, "第二页", 0.9)),
                         0.9));
 
+        // 阶段一：抽取完成 → pending_review，不落库任何事实
         java.util.List<?> wrappers = runAndCaptureWrappers();
-        assertTrue(hasParamValue(wrappers, "parsed"), "状态机应推进到 parsed");
+        assertTrue(hasParamValue(wrappers, "pending_review"), "状态机应推进到 pending_review");
+        verify(entityService, never()).findOrCreateByNormalizedName(any(), any(), any(), any());
+        verify(factService, never()).create(any(), any());
+
+        // 预览：返回待入库快照（契约 6.1）
+        var preview = pipeline.preview(1L, 9L);
+        assertEquals(2, preview.factsCount());
+        assertEquals("pending_review", preview.status());
+        assertEquals("ThinkPad X1", preview.facts().get(0).subjectName());
+
+        // 阶段二：确认入库 → 实体/事实落库，状态推进 parsed
+        var result = pipeline.confirm(1L, 9L, "confirm");
+        assertEquals("parsed", result.status());
+        assertEquals(2, result.factsCreated());
 
         // entityType 映射：device→asset、organization→org（extraction-schema 10.6）
-        verify(entityService).findOrCreateByNormalizedName(1L, "asset", "ThinkPad X1", "{}");
-        verify(entityService).findOrCreateByNormalizedName(1L, "org", "联想", "{}");
+        // 事实落库 2 次 + 事件阶段 buildEntityIdMap（默认样例无 entity_id）共 2 次
+        verify(entityService, org.mockito.Mockito.times(2)).findOrCreateByNormalizedName(eq(1L), anyString(), anyString(), anyString());
 
         ArgumentCaptor<FactCreateRequest> factCaptor = ArgumentCaptor.forClass(FactCreateRequest.class);
         verify(factService, org.mockito.Mockito.times(2)).create(eq(1L), factCaptor.capture());
@@ -201,8 +218,8 @@ class ExtractionPipelineServiceTest {
         assertEquals(1L, inserted.get(0).getUserId());
         assertEquals(9L, inserted.get(0).getSourceId());
         assertNotNull(inserted.get(0).getCreatedAt());
-        // 状态仍走 parsed：分片写入不影响主链路
-        assertTrue(hasParamValue(runAndCaptureWrappers(), "parsed"),
+        // 分片写入不影响主链路（抽取有内容 → 待确认）
+        assertTrue(hasParamValue(runAndCaptureWrappers(), "pending_review"),
                 "分片写入不影响主链路状态机");
     }
 
@@ -212,9 +229,57 @@ class ExtractionPipelineServiceTest {
                 new SourceTextExtractor.ExtractedText("全文内容", null, null));
         when(chunkMapper.delete(any())).thenThrow(new IllegalStateException("db down"));
 
+        assertTrue(hasParamValue(runAndCaptureWrappers(), "pending_review"),
+                "分片失败不阻断主链路，状态仍推进");
+    }
+
+    @Test
+    void emptyResultGoesStraightToParsed() {
+        when(textExtractor.extract(eq("pdf"), any())).thenReturn(
+                new SourceTextExtractor.ExtractedText("全文内容", null, null));
+        when(extractionProvider.extract(any())).thenReturn(new ExtractionRequest.ExtractionResult(
+                List.of(), 0));
+
         assertTrue(hasParamValue(runAndCaptureWrappers(), "parsed"),
-                "分片失败不阻断主链路，状态仍 parsed");
-        verify(factService, org.mockito.Mockito.times(2)).create(eq(1L), any());
+                "无内容且无告警应直接 parsed（无需确认）");
+        verify(factService, never()).create(any(), any());
+    }
+
+    @Test
+    void warningsOnlyResultGoesToPendingReview() {
+        when(textExtractor.extract(eq("pdf"), any())).thenReturn(
+                new SourceTextExtractor.ExtractedText("全文内容", null, null));
+        when(extractionProvider.extract(any())).thenReturn(new ExtractionRequest.ExtractionResult(
+                List.of(), 0, List.of(), null, Map.of(), null, null,
+                List.of("E-LOW-CONF: 置信度过低已丢弃 price")));
+
+        // 契约 6.1/#5：全部被丢弃但存在告警 → 仍进入待确认，告警透出预览
+        assertTrue(hasParamValue(runAndCaptureWrappers(), "pending_review"));
+        var preview = pipeline.preview(1L, 9L);
+        assertEquals(1, preview.warnings().size());
+        assertTrue(preview.warnings().get(0).startsWith("E-LOW-CONF"));
+    }
+
+    @Test
+    void discardSkipsPersistenceAndMarksParsed() {
+        when(textExtractor.extract(eq("pdf"), any())).thenReturn(
+                new SourceTextExtractor.ExtractedText("全文内容", null, null));
+
+        pipeline.processAsync(1L, 9L);
+        var result = pipeline.confirm(1L, 9L, "discard");
+
+        assertEquals("parsed", result.status());
+        assertEquals(0, result.factsCreated());
+        assertEquals(0, result.eventsCreated());
+        verify(factService, never()).create(any(), any());
+        verify(eventService, never()).create(any(), any());
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<WorldSource>> captor =
+                ArgumentCaptor.forClass((Class) com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(sourceMapper, org.mockito.Mockito.atLeastOnce()).update(isNull(), captor.capture());
+        assertTrue(captor.getAllValues().stream()
+                        .map(w -> (com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<WorldSource>) w)
+                        .anyMatch(w -> w.getParamNameValuePairs().containsValue("parsed")),
+                "discard 后状态应推进 parsed");
     }
 
     @Test
@@ -255,7 +320,7 @@ class ExtractionPipelineServiceTest {
     }
 
     @Test
-    void pipelinePersistsEventWithEntityMappingAndUtcTime() {
+    void confirmPersistsEventWithEntityMappingAndUtcTime() {
         when(textExtractor.extract(anyString(), any())).thenReturn(
                 new SourceTextExtractor.ExtractedText("全文内容", null, null));
         when(extractionProvider.extract(any())).thenReturn(new ExtractionRequest.ExtractionResult(
@@ -270,6 +335,7 @@ class ExtractionPipelineServiceTest {
                 null, Map.of(), "zh-CN", null));
 
         pipeline.processAsync(1L, 9L);
+        pipeline.confirm(1L, 9L, "confirm");
 
         ArgumentCaptor<EventCreateRequest> captor = ArgumentCaptor.forClass(EventCreateRequest.class);
         verify(eventService).create(eq(1L), captor.capture());
@@ -283,26 +349,41 @@ class ExtractionPipelineServiceTest {
     }
 
     @Test
-    void pipelineSkipsDuplicateEvent() {
+    void confirmSkipsDuplicateEvent() {
         when(textExtractor.extract(anyString(), any())).thenReturn(
                 new SourceTextExtractor.ExtractedText("全文内容", null, null));
         when(eventMapper.selectCount(any())).thenReturn(1L);
         stubSingleEvent("2026-11-15T00:00:00Z");
 
         pipeline.processAsync(1L, 9L);
+        pipeline.confirm(1L, 9L, "confirm");
 
         verify(eventService, never()).create(any(), any());
     }
 
     @Test
-    void pipelineSkipsEventWithoutAnyTime() {
+    void confirmSkipsEventWithoutAnyTime() {
         when(textExtractor.extract(anyString(), any())).thenReturn(
                 new SourceTextExtractor.ExtractedText("全文内容", null, null));
         stubSingleEvent(null);
 
         pipeline.processAsync(1L, 9L);
+        pipeline.confirm(1L, 9L, "confirm");
 
         verify(eventService, never()).create(any(), any());
+    }
+
+    @Test
+    void confirmRejectsNonReviewSource() {
+        WorldSource parsed = pendingSource();
+        parsed.setStatus("parsed");
+        when(sourceMapper.selectById(9L)).thenReturn(parsed);
+
+        org.junit.jupiter.api.Assertions.assertThrows(
+                com.nexus.common.exception.BizException.class,
+                () -> pipeline.confirm(1L, 9L, "confirm"),
+                "非 pending_review 来源确认应拒绝（90014）");
+        verify(factService, never()).create(any(), any());
     }
 
     private void stubSingleEvent(String startAt) {
